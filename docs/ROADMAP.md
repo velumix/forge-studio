@@ -2,17 +2,25 @@
 
 This roadmap breaks the transformation of **Forge Studio** into **6 clean, testable phases**. Each phase delivers immediate working value, maintains 100% passing CI (`pytest` + `ruff`), and keeps backward compatibility with existing showcase projects (`Hotel Azura`, `Ocean Drive`, `Cedar Heights`, `Harbor District`, `Willow Park`).
 
+### Linked Engineering Specifications
+- [docs/RESEARCH.md](RESEARCH.md) — Baseline `v0.1.0` audit & verified technical constraints
+- [docs/ARCHITECTURE.md](ARCHITECTURE.md) — System overview & repository layout
+- [docs/BLUEPRINT_DSL_SPEC.md](BLUEPRINT_DSL_SPEC.md) — Blueprint DSL v2.0 schema, topology-first floorplan solver, facade grammar & `forge.arch` SDK
+- [docs/MESH_COMPILER_SPEC.md](MESH_COMPILER_SPEC.md) — `manifold3d` CSG, `<= 18k`-tri chunking, dual UVs/tangents, 2D wall collision decomposition & `.glb`/Open Cloud export
+- [docs/TEXTURE_ENGINE_SPEC.md](TEXTURE_ENGINE_SPEC.md) — Hybrid ModernGL GPU + CPU procedural PBR synthesizer (24 architectural materials), signage atlases & viewport PBR upgrade
+- [docs/AI_EXTENSION_SPEC.md](AI_EXTENSION_SPEC.md) — MCP v2 tool catalog with `ToolAnnotations`, headless visual contact sheets (`ImageContent`), live IPC sync, AST sandbox & R15 QA rules
+
 ---
 
-## Phase 0 — Repository Foundation & Universal AI Packaging
-**Goal:** Establish clean version control, planning docs, and universal editor integration templates so any AI agent working in or with this repo immediately understands the architecture and workflow.
+## Phase 0 — Repository Foundation, Deep Specs & Universal AI Packaging ✅
+**Goal:** Establish version control, airtight pre-implementation engineering specifications, and universal editor integration files so any AI agent working in or with this repo immediately understands the architecture and guardrails.
 
 - [x] Audit `v0.1.0` codebase and benchmark current part counts / rendering / StudioMCP flow.
 - [x] Complete technical research on Roblox MeshPart limits, `SurfaceAppearance` PBR maps, `manifold3d`/`trimesh`/`xatlas` compilation, headless ModernGL, and multimodal MCP (`docs/RESEARCH.md`).
-- [x] Finalize target system architecture (`docs/ARCHITECTURE.md`) and phased roadmap (`docs/ROADMAP.md`).
-- [ ] Initialize Git repository (`main`), tighten `.gitignore` (logs/exports), and create private GitHub repo `velumix/forge-studio`.
-- [ ] Add universal AI instruction files: `AGENTS.md`, `.cursor/rules/forge-studio.mdc`, and `.vscode/mcp.json.example`.
-- **Exit Gate:** Repo pushed to GitHub; baseline `pytest` & `ruff` pass cleanly.
+- [x] Finalize target system architecture (`docs/ARCHITECTURE.md`) and deep subsystem specs (`BLUEPRINT_DSL_SPEC.md`, `MESH_COMPILER_SPEC.md`, `TEXTURE_ENGINE_SPEC.md`, `AI_EXTENSION_SPEC.md`).
+- [x] Initialize Git repository (`main`), tighten `.gitignore`, and push private GitHub repo `velumix/forge-studio`.
+- [x] Add universal AI instruction files: `AGENTS.md`, `.cursor/rules/forge-studio.mdc`, `.github/copilot-instructions.md`, and `.vscode/mcp.json.example`.
+- **Exit Gate:** Repo pushed to GitHub; all specifications cross-linked; baseline `pytest` & `ruff` pass cleanly.
 
 ---
 

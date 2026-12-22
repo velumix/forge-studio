@@ -2,9 +2,13 @@
 
 Forge Studio is a Python + PySide6 + ModernGL + MCP architectural creation engine and Roblox compiler.
 
-## Architecture & Roadmap Docs (Read First)
+## Architecture & Specification Docs (Read First)
 - [docs/RESEARCH.md](docs/RESEARCH.md) — Baseline `v0.1.0` audit and verified technical constraints (Roblox 20k-tri `MeshPart` ceiling, `SurfaceAppearance` PBR maps, `manifold3d`/`trimesh`/`xatlas`, headless ModernGL, multimodal MCP).
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Target v2 system design (Semantic Scene IR, Hybrid Blueprint DSL + `forge.arch` SDK, Mesh Compiler, In-App PBR Texture Engine, Hybrid Walkable Collisions, Universal MCP Server).
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Target v2 system design and repository layout.
+- [docs/BLUEPRINT_DSL_SPEC.md](docs/BLUEPRINT_DSL_SPEC.md) — Blueprint DSL v2.0 schema, topology-first floorplan solver, facade bay grammar, and `forge.arch` Python SDK.
+- [docs/MESH_COMPILER_SPEC.md](docs/MESH_COMPILER_SPEC.md) — `manifold3d` CSG + `original_id` tracking, `<= 18k`-tri chunking, dual UVs/tangents, 2D wall interval collision decomposition, and `.glb`/Luau/Open Cloud export.
+- [docs/TEXTURE_ENGINE_SPEC.md](docs/TEXTURE_ENGINE_SPEC.md) — Hybrid GPU/CPU procedural PBR texture synthesizer (24 architectural materials), ORM packing, signage atlases, and ModernGL viewport PBR upgrade.
+- [docs/AI_EXTENSION_SPEC.md](docs/AI_EXTENSION_SPEC.md) — MCP v2 tool catalog with `ToolAnnotations`, headless multi-view/cutaway `ImageContent` loop, live IPC sync, AST sandbox, and R15 architectural QA rules.
 - [docs/ROADMAP.md](docs/ROADMAP.md) — 6-phase implementation roadmap and milestone exit gates.
 
 ## Development & Verification Commands (Windows PowerShell)
