@@ -1037,6 +1037,7 @@ def build(s, p, *, seed, floors, width, depth, windows, balconies, greenery, roo
     _site(s, site, a, b, greenery)
     slab_y = PLINTH
     for level in range(floors):
+        s.floor_elevations += (slab_y,)
         upper = level > 0
         step = level == floors - 1 and floors >= 4
         h = (STORY if upper else ENTRY_HEIGHT) - SLAB

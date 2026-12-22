@@ -186,7 +186,13 @@ class Renderer:
             vertex_shader=vertex, fragment_shader=(GLSL / "object.frag").read_text()
         )
         self.shadow = ctx.program(
-            vertex_shader=vertex, fragment_shader="#version 330\nvoid main(){}"
+            vertex_shader=vertex,
+            fragment_shader="""#version 330
+            uniform float cut_y;
+            in vec3 world;
+            void main(){
+                if(cut_y>0. && world.y>cut_y)discard;
+            }""",
         )
         self.finish = ctx.program(
             vertex_shader="""#version 330
@@ -201,6 +207,7 @@ class Renderer:
         self.depth = ctx.depth_texture((3072, 3072))
         self.depth.repeat_x = self.depth.repeat_y = False
         self.light_pass = ctx.framebuffer(depth_attachment=self.depth)
+        self.quick_light = None
         self.grain = ctx.texture((512, 512), 3, tiles().tobytes())
         self.grain.build_mipmaps()
         self.grain.filter = (gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR)
@@ -222,7 +229,9 @@ class Renderer:
             "Spray": spray(),
         }
         self.targets = {}
+        self.parts = None
         self.last_light = None
+        self.sky_radius = None
 
     def prepare(self, parts, rad):
         self.parts = parts
@@ -263,28 +272,43 @@ class Renderer:
             self.meshes["city"] = Mesh(
                 self.ctx, self.main, self.shadow, self.geometry["Block"]
             )
-        self.meshes["city"].update(skyline(rad))
+        if rad != self.sky_radius:
+            self.meshes["city"].update(skyline(rad))
+            self.sky_radius = rad
         self.last_light = None
 
-    def light(self, center, radius, evening):
-        if self.last_light == evening:
-            return
-        self.last_light = evening
-        axes = basis(-55, 18) if evening else basis(-37, 40)
+    def light(self, center, radius, evening, night=False, cut_y=0.0, fast=False):
+        key = (evening, night, cut_y, tuple(center), radius)
+        if self.last_light == key and (fast or self.active_light is self.light_pass):
+            return self.active_light.depth_attachment
+        # A live edit invalidates the shadow map. Use a smaller one for the
+        # first frame, then the normal map when the viewport refinement fires.
+        if fast and self.quick_light is None:
+            texture = self.ctx.depth_texture((1024, 1024))
+            texture.repeat_x = texture.repeat_y = False
+            self.quick_light = self.ctx.framebuffer(depth_attachment=texture)
+        self.active_light = self.quick_light if fast else self.light_pass
+        if night:
+            axes = basis(-44, 47)
+        else:
+            axes = basis(-55, 18) if evening else basis(-37, 40)
         sun = np.eye(4)
         sun[:3, :3] = axes / radius
         sun[:3, 3] = -sun[:3, :3] @ center
         self.shadow["camera"].write(upload(sun))
+        self.shadow["cut_y"].value = cut_y
         self.main["light"].write(upload(sun))
         self.main["sun"].value = tuple(-axes[2])
         self.main["radius"].value = radius
-        self.light_pass.use()
-        self.light_pass.clear(depth=1.0)
+        self.active_light.use()
+        self.active_light.clear(depth=1.0)
         for k in self.parts:
             if k[1] or k[0] == "Spray":
                 continue
             mesh = self.meshes[k]
             mesh.shadow.render(instances=mesh.count)
+        self.last_light = key
+        return self.active_light.depth_attachment
 
     def buffers(self, w, h, fast):
         if fast in self.targets:
@@ -325,23 +349,29 @@ class Renderer:
             view.pan,
             view.guide,
         )
-        if view.dirty:
+        if view.dirty or self.parts is not view.data:
             self.prepare(view.data, radius)
             self.main["fixtures"].write(view.lights.tobytes())
             self.main["lamp_count"].value = view.light_count
             view.dirty = False
         ctx.enable_only(gl.DEPTH_TEST | gl.CULL_FACE)
-        self.light(view.center, radius, view.evening)
+        night = getattr(view, "night", False)
+        evening = night or view.evening
+        cut_y = max(0.0, float(getattr(view, "cut_y", 0.0) or 0.0))
+        shadows = self.light(view.center, radius, evening, night, cut_y, fast)
         self.main["eye"].value = tuple(eye)
         self.main["grid"].value = view.grid
         self.main["surroundings"].value = view.surroundings
         self.main["site"].value = tuple(view.site)
-        self.main["evening"].value = view.evening
-        self.depth.use(0)
+        self.main["evening"].value = evening
+        self.main["night"].value = night
+        self.main["cut_y"].value = cut_y
+        shadows.use(0)
         self.grain.use(1)
         self.main["viewport"].value = (w, h)
         self.main["mirrorPass"].value = False
-        if view.site[2] >= 4 and view.evening:
+        coast = view.site[2] >= 4
+        if night or (coast and evening):
             self.reflected.use()
             self.reflected.clear(0, 0, 0, depth=1)
             self.grain.use(2)
@@ -366,8 +396,10 @@ class Renderer:
         for k in self.parts:
             if k[1] or k[0] == "Spray":
                 continue
+            self.main["sectionBlock"].value = cut_y > 0 and k[0] == "Block"
             mesh = self.meshes[k]
             mesh.main.render(instances=mesh.count)
+        self.main["sectionBlock"].value = False
         self.meshes["ground"].main.render(instances=1)
         if view.surroundings:
             self.meshes["city"].main.render(instances=self.meshes["city"].count)
@@ -390,9 +422,13 @@ class Renderer:
         ctx.enable_only(0)
         target.use()
         ctx.viewport = (0, 0, width, height)
-        buffer.color_attachments[0].use(0)
-        if view.site[2] >= 4:
-            buffer.color_attachments[0].build_mipmaps(max_level=6)
+        color = buffer.color_attachments[0]
+        color.use(0)
+        if coast or night:
+            color.build_mipmaps(max_level=6)
+        else:
+            # Reused targets can still have the previous scene's bloom mipmaps.
+            color.filter = (gl.LINEAR, gl.LINEAR)
         buffer.depth_attachment.use(1)
         buffer.color_attachments[1].use(2)
         self.grain.use(3)
@@ -403,6 +439,7 @@ class Renderer:
         self.finish["radius"].value = radius
         self.finish["offset"].value = tuple(offset)
         self.finish["fast"].value = fast
-        self.finish["evening"].value = view.evening
-        self.finish["coast"].value = view.site[2] >= 4
+        self.finish["evening"].value = evening
+        self.finish["night"].value = night
+        self.finish["coast"].value = coast
         self.quad.render(vertices=3)

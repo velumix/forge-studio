@@ -866,6 +866,9 @@ def tower(s, r, x, z, floors, style, windows, p, detail):
 
 
 def build(s, p, *, seed, rows, columns, height, windows, greenery):
+    s.floor_elevations = (GRADE,) + tuple(
+        GRADE + 14 + i * FLOOR for i in range(height - 1)
+    )
     count = rows * columns
     # Tier by footprint only. Changing floors or occupancy never removes
     # streetscape elements. A full 5x5 has a budget of 400 parts per lot.

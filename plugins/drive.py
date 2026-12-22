@@ -739,6 +739,7 @@ def promenade(s):
 
 
 def build(s, p, *, seed, height, windows, palms, neon, traffic):
+    s.floor_elevations = (GRADE,) + tuple(BASE + i * STEP for i in range(height - 1))
     wall, coral, trim, glass, light = p
     mat = "Neon" if neon else "Metal"
     b = s.box

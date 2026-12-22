@@ -664,6 +664,7 @@ def cafe(s, x, z, c):
 
 
 def build(s, p, *, seed, floors, width, windows, palms, neon, terrace):
+    s.floor_elevations = (SILL,) + tuple(LEVEL + i * STORY for i in range(floors - 1))
     a = width / 2
     r = Random(seed)
     ivory, coral, teal, _glass, _light = p

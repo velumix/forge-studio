@@ -17,7 +17,7 @@ Use `uv run python -m forge --offline` to skip the initial Studio check. The ref
 
 ## Keep your session open
 
-On Windows, **Close** and **Minimize** hide Forge in the notification area. Click the orange Forge icon near the clock or launch **Forge Studio.cmd** again to return to the same editor. Windows may put the icon under the chevron. Each project database gets its own session. Use `uv run python -m forge --tray` to start with the editor hidden.
+On Windows, **Close** and **Minimize** hide Forge in the notification area. Click the orange Forge icon near the clock or launch **Forge Studio.cmd** again to return to the same editor. Windows may put the icon under the chevron. Each project database gets its own session. Use `& ".\Forge Studio.cmd" --tray` in PowerShell to start with the editor hidden.
 
 - The current project, camera, unsaved edits and undo history stay in memory. Project polling pauses while hidden and resumes when you reopen Forge. A Studio send already in progress can finish in the background.
 - **Ctrl+R** or **Reload generators and tools** in the tray menu picks up local Python add-on changes. A failed import or incompatible edit leaves the working version in place. Check **Activity** for details.
@@ -87,7 +87,11 @@ Forge can also expose its own project library to a local client. Start the stdio
 | `create_project` | Create a local project under an unused name |
 | `export_luau` | Return generated source for a saved project |
 
-A client can call `create_project` with `{"name":"North Tower","generator":"apartment","settings":{"floors":9,"palette":"Graphite","seed":87}}`. The desktop library checks for new entries every three seconds while visible. These tools cannot send models to Studio.
+A client can call `create_project` with `{"name":"North Tower","generator":"apartment","settings":{"floors":9,"palette":"Graphite","seed":87}}`. The desktop uses a local pipe to refresh saved edits immediately. It keeps unsaved work open and checks the database every three seconds while visible as a fallback. These tools cannot send models to Studio.
+
+Use `forge_catalog`, `forge_list_projects` and `forge_get_project` for controls and project statistics. The part, glass and light counts are based on exported geometry. Instancing and batching warnings are estimates. Use `forge_update_project` to merge settings and `forge_delete_project` for permanent deletion.
+
+`forge_render_views` returns a JSON summary and a PNG in the same response. It also writes the image to `artifacts/renders/`. Choose `exterior_sheet`, `interior_sheet`, an individual camera, a list of cameras, or a numeric yaw, pitch and zoom triple. Positive `cut_y` values clip above the specified elevation. On an interior sheet the value is relative to each floor, defaulting to 6.5 studs. The scissors button controls section height in the editor. The light button cycles Los Santos Day, Vice City Golden and Neon Rain Night. Read `forge://guide/workflow` for the authoring sequence.
 
 ## Verify
 

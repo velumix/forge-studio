@@ -5,7 +5,9 @@ uniform vec3 eye;
 uniform sampler2DShadow depth_map;
 uniform sampler2D grain;
 uniform float radius;
+uniform float cut_y;
 uniform bool evening;
+uniform bool night;
 uniform bool grid;
 uniform bool surroundings;
 uniform vec3 site;
@@ -20,8 +22,10 @@ in vec3 n;
 in vec4 color;
 flat in int surface;
 flat in vec3 dimensions;
+flat in float topY;
 layout(location=0) out vec4 frag;
 layout(location=1) out vec4 normals;
+const vec3 sectionInk=vec3(1.25,.225,.038);
 
 float rand(vec2 p){
     vec3 t=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
@@ -48,12 +52,16 @@ vec3 sky(vec3 ray){
     float h=max(0.,ray.y);
     vec3 top=evening?vec3(.12,.21,.37):vec3(.23,.43,.67);
     vec3 horizon=evening?vec3(1.51,.86,.54):vec3(1.1,1.14,1.19);
+    if(night){
+        top=vec3(.009,.017,.058);
+        horizon=vec3(.038,.067,.132);
+    }
     vec3 result=mix(horizon,top,sqrt(clamp(h*2.,0.,1.)));
     vec2 uv=ray.xz*.067/(h+.026);
     float clouds=texture(grain,uv).b*.68+texture(grain,uv*2.2).b*.32;
     float scatter=pow(max(0.,dot(ray,sun)),7.);
     result=mix(result,horizon*1.23,smoothstep(.49,.73,clouds)*smoothstep(0.,.13,h)*.62);
-    return result+scatter*vec3(.7,.45,.28);
+    return result+scatter*(night?vec3(.027,.042,.068):vec3(.7,.45,.28));
 }
 // A distant, hazy tree line and varied tower heights for reflected scenery.
 vec3 environment(vec3 r){
@@ -64,12 +72,24 @@ vec3 environment(vec3 r){
     float horizon=height+.011*texture(grain,uv*4.).g;
     float window=step(.64,rand(floor(vec2(u*235.,r.y*122.))));
     vec3 town=vec3(.17,.215,.26)+vec3(window*.085+.11*rand(vec2(floor(u*17.))));
+    if(night)town=town*.075+window*vec3(.19,.11,.045);
     float trees=-.054+.25*(texture(grain,uv*vec2(.83,2.7)).b-.4);
-    town=mix(vec3(.055,.085,.068),town,smoothstep(trees-.01,trees+.01,r.y));
+    vec3 grove=night?vec3(.009,.015,.019):vec3(.055,.085,.068);
+    town=mix(grove,town,smoothstep(trees-.01,trees+.01,r.y));
     return mix(town,result,smoothstep(horizon-.005,horizon+.005,r.y));
 }
 void main(){
+    if(cut_y>0. && world.y>cut_y)discard;
     vec3 normal=normalize(n);
+    if(surface==17){
+        // Trace the perimeter without filling large clipped solids over the floor plan.
+        vec2 inset=(.5-abs(local.xz))*dimensions.xz;
+        vec2 edge=inset/clamp(fwidth(local.xz)*dimensions.xz,vec2(.06),vec2(.39));
+        if(min(edge.x,edge.y)>1.05)discard;
+        frag=vec4(sectionInk,1.);
+        normals=vec4(.5,1.,.5,1.);
+        return;
+    }
     if(mirrorPass){
         if(world.y<1.18)discard;
         vec3 albedo=pow(color.rgb,vec3(2.2));
@@ -94,9 +114,11 @@ void main(){
         float pane=step(.19,unit.x)*step(.31,unit.y)*step(unit.y,.93);
         float hash=rand(floor(gl*vec2(2.,1.48)));
         vec3 tint=mix(base,vec3(.20,.26,.32)+hash*.1,pane);
+        if(night)tint*=vec3(.21,.26,.38);
         if(evening&&hash>.78)tint=mix(tint,vec3(.98,.74,.44),pane);
         vec3 haze=evening?vec3(.7,.52,.49):vec3(.63,.78,.95);
         if(site.z>=4.)haze=evening?vec3(.52,.27,.405):vec3(.45,.69,.84);
+        if(night)haze=vec3(.024,.039,.083);
         float fog=clamp(.49+length(world.xz)/radius*.045-world.y/radius*.11,.55,.96);
         frag=vec4(mix(tint*tint*(.57+.72*max(nd,0.)),haze,fog),1.);
         normals=vec4(normal*.5+.5,1.);
@@ -183,11 +205,16 @@ void main(){
         ambient=evening?vec3(.24,.216,.434):vec3(.36,.46,.58);
         key=evening?vec3(1.36,.49,.22):vec3(1.83,1.46,1.03);
     }
+    if(night){
+        key=vec3(.18,.244,.395);
+        ambient=vec3(.059,.092,.168);
+    }
     ambient*=.79+.31*normal.y-.065*normal.x+.04*normal.z;
     vec3 albedo=pow(max(base,vec3(.001)),vec3(2.2));
     vec3 radiance=albedo*(ambient+key*max(0.,nd)*aoSun);
     if(evening && surface!=9 && surface!=0){
         for(int i=0;i<lamp_count;i++){
+            if(cut_y>0. && fixtures[i].y>cut_y)continue;
             vec3 delta=fixtures[i].xyz-world;
             float range=fixtures[i].w;
             float falloff=max(0.,1.-length(delta)/range);
@@ -213,8 +240,10 @@ void main(){
         float sheen=water?.24:.27;
         if(water)radiance=albedo*(.9+.6*noise.b+.7*noise.g);
         else radiance=albedo*vec3(.53,.59,.64)*(.86+.16*local.y);
+        if(night)radiance*=vec3(.15,.18,.26);
         radiance=mix(radiance,env*vec3(.53,.77,.95)*(.53+.47*aoSun),sheen+fresnel*.46);
-        radiance+=vec3(1.,.9,.65)*pow(max(dot(reflected,sun),0.),220.)*aoSun;
+        vec3 glint=night?vec3(.21,.28,.41):vec3(1.,.9,.65);
+        radiance+=glint*pow(max(dot(reflected,sun),0.),220.)*aoSun;
         alpha+=fresnel*(1.-alpha)*.73;
     }else if(surface==2){
         radiance=albedo*(evening?2.25:1.6);
@@ -225,20 +254,39 @@ void main(){
         radiance=albedo*vec3(1.4,1.,.64)*(.34+glow*.76-curtain)*(evening?1.65:1.);
     }else if(surface==9){
         radiance=albedo*(ambient*.87+key*(.08+abs(nd))*(.08+.92*aoSun));
-        radiance+=vec3(.19,.23,.025)*pow(max(dot(-sun,view),0.),3.)*aoSun;
+        vec3 backlight=night?vec3(.018,.026,.009):vec3(.19,.23,.025);
+        radiance+=backlight*pow(max(dot(-sun,view),0.),3.)*aoSun;
     }
     float dist=length(world-eye)/radius;
     float fog=surface==0?smoothstep(3.05,9.,dist):.008*smoothstep(.8,4.,dist);
     if(surface==0){
         vec3 city=environment(-view);
         radiance=mix(radiance,mix(sky(-view),city,.16),fog);
-    }else radiance=mix(radiance,vec3(.63,.73,.85),fog);
-    if(site.z>=4. && evening && (surface==0||surface==7) && world.z>17. && normal.y>.9){
+    }else radiance=mix(radiance,night?vec3(.038,.067,.132):vec3(.63,.73,.85),fog);
+    bool coastalRoad=site.z>=4. && evening && (surface==0||surface==7) && world.z>17.;
+    // The preview ground also paints grass verges. Only its neutral paving gets wet.
+    bool road=surface==0 && base.g<=base.b*1.08;
+    bool rainPaving=night && world.y<1.5 && (road||surface==3||surface==7||surface==10);
+    if((coastalRoad || rainPaving) && normal.y>.9){
         vec2 screen=gl_FragCoord.xy/viewport;
         vec2 warp=(vec2(noise.g+.45*fine,noise.r+noise.b)+vec2(fine,broad)*.54)*vec2(.009,.069);
         vec3 wet=textureLod(mirror,screen+warp,2.25).rgb;
         wet+=textureLod(mirror,screen+warp*.64,3.6).rgb;
-        radiance+=wet*(.084+.088*noise.r+.059*noise.b)*smoothstep(.0,.19,screen.y+.08);
+        if(rainPaving){
+            float puddle=smoothstep(-.12,.16,broad+noise.b*.57+noise.g*.18);
+            float film=(.31+.69*puddle)*(surface==3||surface==10?.61:1.)*(1.-fog);
+            float sheen=film*(.32+.68*sqrt(fresnel));
+            radiance*=1.-.46*film;
+            radiance+=sheen*(vec3(.021,.042,.085)+wet*(.185+.09*noise.r));
+        }else{
+            radiance+=wet*(.084+.088*noise.r+.059*noise.b)*smoothstep(.0,.19,screen.y+.08);
+        }
+    }
+    if(cut_y>0. && topY>cut_y && abs(normal.y)<.97 && surface!=9 && surface!=8){
+        float width=clamp(fwidth(world.y),.045,.38);
+        float line=1.-smoothstep(.4,1.65,(cut_y-world.y)/width);
+        radiance=mix(radiance,sectionInk,line);
+        alpha=mix(alpha,1.,line);
     }
     frag=vec4(radiance,alpha);
     normals=vec4(normal*.5+.5,alpha);

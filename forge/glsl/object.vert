@@ -1,5 +1,7 @@
 #version 330
 uniform mat4 camera;
+uniform float cut_y;
+uniform bool sectionBlock;
 in vec3 point;
 in vec3 normal;
 in float tone;
@@ -13,6 +15,7 @@ out vec3 n;
 out vec4 color;
 flat out int surface;
 flat out vec3 dimensions;
+flat out float topY;
 void main(){
     vec3 c=cos(orient.xyz),s=sin(orient.xyz);
     mat3 axes=mat3(c.y*c.z,c.x*s.z+s.x*s.y*c.z,s.x*s.z-c.x*s.y*c.z,
@@ -22,6 +25,13 @@ void main(){
     world=center+axes*(point*size);
     n=axes*normal;
     surface=int(orient.w);
+    topY=center.y+.5*dot(size,abs(vec3(axes[0].y,axes[1].y,axes[2].y)));
+    // Reuse upright blocks' clipped top faces for a plan-view cut outline.
+    // The side faces retain their original texture and lighting coordinates.
+    if(sectionBlock && n.y>.99999 && normal.y==1. && topY>cut_y && topY-size.y<cut_y){
+        world.y=cut_y-.0001;
+        surface=17;
+    }
     color=vec4(tint.rgb*tone,tint.a);
     gl_Position=camera*vec4(world,1);
 }

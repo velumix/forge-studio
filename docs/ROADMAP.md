@@ -30,14 +30,14 @@ This roadmap breaks the transformation of **Forge Studio** into **6 clean, testa
 ## Phase 1 — Visual Closed-Loop MCP, Cinematic Moods, Cutaways & Live Desktop Sync
 **Goal:** Give AI agents (Cursor, VS Code, Codex, Antigravity) **high-fidelity visual eyes**, **interior section-cut inspection**, **early Roblox performance telemetry**, and **`< 50 ms` live desktop viewport sync** — establishing the closed-loop foundation every later phase builds and verifies against.
 
-- [ ] **Shader & Viewport Upgrades (`forge/glsl/object.frag`, `forge/glsl/finish.frag`, `forge/renderer.py`, `forge/viewport.py`)**:
+- [x] **Shader & Viewport Upgrades (`forge/glsl/object.frag`, `forge/glsl/finish.frag`, `forge/renderer.py`, `forge/viewport.py`)**:
   - Add `uniform float cut_y;` horizontal section-cutaway plane (disabled when `<= 0.0`; discards fragments with `world.y > cut_y` and highlights cut edges cleanly) so both AI and desktop users can inspect interior floorplans.
   - Extend lighting moods beyond the binary `evening` toggle to support GTA-inspired moods (`los_santos_day`, `vice_city_golden`, `neon_rain_night`) while keeping `evening=True/False` 100% backward-compatible.
   - Decouple hardcoded plugin camera/site lookup tables out of `forge/viewport.py` into clean scene metadata (preserving identical default framing for `apartment`, `azura`, `city`, `drive`, and `park`).
-- [ ] **Headless Offscreen Multi-View Renderer (`forge/headless.py`)**:
+- [x] **Headless Offscreen Multi-View Renderer (`forge/headless.py`)**:
   - Add `Pillow` to `pyproject.toml` (`uv lock` / `uv sync`) and render completely offscreen via `moderngl.create_context(standalone=True, require=330)` reusing `forge.renderer.Renderer` (zero Qt window dependency).
   - Support individual views (`hero`, `front`, `back`, `left`, `right`, `top`, `street`, custom `yaw/pitch/zoom`), GTA mood selection, `cut_y` elevation slices, and labeled **2×3 `exterior_sheet`** & **per-story `interior_sheet`** PNG contact sheets (`< 300 KB` optimized PNGs saved under `artifacts/renders/`).
-- [ ] **MCP v2 Foundation + Performance Telemetry (`forge/server.py`)**:
+- [x] **MCP v2 Foundation + Performance Telemetry (`forge/server.py`)**:
   - Keep the 4 legacy tools (`generators`, `list_projects`, `create_project`, `export_luau`) intact so all baseline tests stay green.
   - Add namespaced v2 tools with strict MCP **`ToolAnnotations`** (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) per [AI_EXTENSION_SPEC.md](AI_EXTENSION_SPEC.md):
     - `forge_catalog` (generators, palettes, controls, mood presets)
@@ -46,7 +46,7 @@ This roadmap breaks the transformation of **Forge Studio** into **6 clean, testa
     - `forge_delete_project` (`destructiveHint=True`)
     - `forge_render_views` (headless offscreen render returning compact JSON metadata + native MCP **`ImageContent`** PNG inline)
   - Expose lean MCP Resources (`forge://guide/workflow`, `forge://projects/{name}/stats`) so `tools/list` stays token-compact.
-- [ ] **Live Desktop IPC & Cutaway Control (`forge/desktop.py` + `forge/window.py`)**:
+- [x] **Live Desktop IPC & Cutaway Control (`forge/desktop.py` + `forge/window.py`)**:
   - Upgrade single-instance `QLocalServer` in `forge/desktop.py` to accept newline-delimited JSON commands (`ping`, `project_updated`, `set_view` with `cut_y`/`mood`/`evening`) while preserving empty-connection wake-up.
   - Add non-blocking `notify_desktop(payload)` helper called from `forge/server.py` (graceful no-op when desktop is closed) so MCP edits reload in the open desktop viewport in **`< 50 ms`**.
   - Add a clean viewport **Cutaway (`cut_y`)** control and mood toggle in `forge/window.py` so users can inspect the same slices & moods interactively.

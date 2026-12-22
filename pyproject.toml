@@ -6,6 +6,7 @@ dependencies = [
     "mcp>=1.12,<2",
     "moderngl>=5.13.0",
     "numpy>=2,<3",
+    "pillow>=11.2,<14",
     "pyside6-essentials>=6.8,<7",
     "qtawesome>=1.4.2",
 ]

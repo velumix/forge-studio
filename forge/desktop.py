@@ -1,8 +1,7 @@
 """Window lifetime and single-instance activation for the desktop app."""
 
-import os
+import json
 import sys
-from hashlib import sha256
 from pathlib import Path
 from tempfile import gettempdir
 from time import monotonic, sleep
@@ -11,21 +10,70 @@ from PySide6.QtCore import QEvent, QLockFile, QObject, Qt, QTimer, Signal
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
+from .ipc import MAX_LINE, notify_desktop, session_name
+from .moods import MOODS
+
+__all__ = ["Session", "Tray", "notify_desktop", "restore"]
+
+
+def _command(line):
+    """Only forward supported fields with the types expected by the window."""
+    try:
+        msg = json.loads(line.decode("utf-8"))
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(msg, dict) or type(msg.get("focus", False)) is not bool:
+        return None
+    cmd = msg.get("cmd")
+    if cmd == "ping":
+        return {"cmd": cmd}
+    if cmd in ("reload_project", "project_updated", "project_deleted"):
+        name = msg.get("name")
+        if (
+            not isinstance(name, str)
+            or not name.isprintable()
+            or not 1 <= len(name.strip()) <= 48
+        ):
+            return None
+        if cmd == "reload_project":
+            msg["cmd"] = "project_updated"
+        msg["name"] = name.strip()
+        fields = ("cmd", "name", "focus")
+    elif cmd == "plugins_reloaded":
+        plugin = msg.get("plugin")
+        if not isinstance(plugin, str) or not plugin.isidentifier():
+            return None
+        fields = ("cmd", "plugin", "focus")
+    elif cmd == "set_view" and ("cut_y" in msg or "mood" in msg or "evening" in msg):
+        if msg.get("cut_y", 0) is None:
+            msg["cut_y"] = 0
+        cut = msg.get("cut_y", 0)
+        if type(cut) not in (int, float) or not abs(cut) <= 100_000:
+            return None
+        if "mood" in msg and msg["mood"] not in MOODS:
+            return None
+        if type(msg.get("evening", False)) is not bool:
+            return None
+        fields = ("cmd", "cut_y", "mood", "evening", "focus")
+    else:
+        return None
+    return {key: msg[key] for key in fields if key in msg}
+
 
 class Session(QObject):
-    """One desktop process per user and project database. A connection means Open."""
+    """One desktop per user and database, controlled by local JSON lines."""
 
     opened = Signal()
+    command = Signal(dict)
 
     def __init__(self, database):
         super().__init__()
-        key = os.path.normcase(f"{Path.home()}|{database.resolve()}")
-        self.name = "forge-studio-" + sha256(os.fsencode(key)).hexdigest()[:24]
+        self.name = session_name(database)
         self.lock = QLockFile(str(Path(gettempdir()) / (self.name + ".lock")))
         self.lock.setStaleLockTime(0)
         self.server = QLocalServer(self)
         self.server.setSocketOptions(QLocalServer.UserAccessOption)
-        self.server.newConnection.connect(self._activate)
+        self.server.newConnection.connect(self._accept)
 
     def start(self):
         # Windows permits multiple servers on one pipe. Elect a listener before
@@ -49,15 +97,59 @@ class Session(QObject):
             raise RuntimeError(self.server.errorString())
         return True
 
-    def _activate(self):
+    def _accept(self):
         while self.server.hasPendingConnections():
-            peer = self.server.nextPendingConnection()
-            peer.disconnectFromServer()
+            self._listen(self.server.nextPendingConnection())
+
+    def _listen(self, peer):
+        # Let Qt buffer partial lines, including split UTF-8 characters.
+        peer.setReadBufferSize(MAX_LINE)
+        seen = False
+
+        def read():
+            nonlocal seen
+            if peer.bytesAvailable():
+                seen = True
+            while peer.canReadLine():
+                line = bytes(peer.readLine(MAX_LINE + 1))
+                if not line.endswith(b"\n"):
+                    peer.abort()
+                    return
+                payload = _command(line)
+                if payload is None:
+                    continue
+                if payload["cmd"] != "ping":
+                    self.command.emit(payload)
+                if payload["cmd"] == "ping" or payload.get("focus"):
+                    self.opened.emit()
+            if peer.bytesAvailable() >= MAX_LINE:
+                peer.abort()
+
+        def disconnected():
+            if self.server.isListening():
+                read()
+                if not seen:  # Original launchers close without sending data.
+                    self.opened.emit()
             peer.deleteLater()
-            self.opened.emit()
+
+        def expire():
+            nonlocal seen
+            seen = True  # Idle peers are not launch requests.
+            peer.abort()
+
+        peer.readyRead.connect(read)
+        peer.disconnected.connect(disconnected)
+        QTimer.singleShot(1500, peer, expire)
+        if peer.state() == QLocalSocket.UnconnectedState:
+            disconnected()
+        else:
+            read()
 
     def stop(self):
         self.server.close()
+        # Closing a listener leaves accepted connections alive in Qt.
+        for peer in self.server.findChildren(QLocalSocket):
+            peer.abort()
         self.lock.unlock()
 
 
@@ -77,7 +169,12 @@ def restore(window):
 
 def _check_exposed(window):
     handle = window.windowHandle()
-    if window.isVisible() and not window.isMinimized() and handle and not handle.isExposed():
+    if (
+        window.isVisible()
+        and not window.isMinimized()
+        and handle
+        and not handle.isExposed()
+    ):
         window.hide()
         window.show()
         window.activateWindow()

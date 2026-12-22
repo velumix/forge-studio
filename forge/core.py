@@ -41,6 +41,7 @@ class Part:
 @dataclass
 class Scene:
     parts: list[Part] = field(default_factory=list)
+    floor_elevations: tuple[float, ...] = ()
 
     def box(
         self,
@@ -220,10 +221,47 @@ def connect() -> sqlite3.Connection:
     con.execute(
         "CREATE TABLE IF NOT EXISTS projects(name TEXT PRIMARY KEY COLLATE NOCASE, data TEXT, modified REAL)"
     )
+    con.execute(
+        "CREATE TABLE IF NOT EXISTS live_preview (id INTEGER PRIMARY KEY CHECK(id=1), "
+        "name TEXT COLLATE NOCASE, settings TEXT, frame BLOB)"
+    )
     return con
 
 
-def save(name: str, kind: str, settings: dict, *, replace: bool = False) -> None:
+def cache_preview(db, name, kind, params, scene):
+    """Publish just the latest MCP preview atomically with its settings."""
+    from .preview_cache import encode
+
+    db.execute(
+        "INSERT OR REPLACE INTO live_preview VALUES(1, ?, ?, ?)",
+        (name.strip(), json.dumps([kind, params]), encode(scene, kind)),
+    )
+
+
+def invalidate_preview(db, name):
+    db.execute("DELETE FROM live_preview WHERE name=?", (name.strip(),))
+
+
+def live_preview(name, kind, params):
+    from .preview_cache import decode
+
+    with closing(connect()) as db:
+        row = db.execute(
+            "SELECT settings, frame FROM live_preview WHERE name=?", (name,)
+        ).fetchone()
+    if row and json.loads(row[0]) == [kind, params]:
+        return decode(row[1])
+    return None
+
+
+def save(
+    name: str,
+    kind: str,
+    settings: dict,
+    *,
+    replace: bool = False,
+    preview: Scene | None = None,
+) -> None:
     if (
         not isinstance(name, str)
         or not 1 <= len(name.strip()) <= 48
@@ -236,6 +274,10 @@ def save(name: str, kind: str, settings: dict, *, replace: bool = False) -> None
             cmd + " INTO projects(name,data,modified) VALUES (?,?,?)",
             (name.strip(), json.dumps([kind, settings], allow_nan=False), time()),
         )
+        if preview is not None:
+            cache_preview(db, name, kind, settings, preview)
+        else:
+            invalidate_preview(db, name)
 
 
 def projects() -> dict:

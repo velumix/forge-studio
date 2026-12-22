@@ -7,7 +7,7 @@ This folder contains the self-contained, execution-ready implementation prompts 
 | Phase | Title | Status | Primary Specs | Prompt Document |
 | --- | --- | --- | --- | --- |
 | **Phase 0** | Repository Foundation, Deep Specs & Universal AI Packaging | ✅ Done | All `docs/*.md` | Completed in `main` |
-| **Phase 1** | Visual Closed-Loop MCP, Cinematic Moods, Cutaways & Live Desktop Sync | ⏳ Pending | [AI_EXTENSION_SPEC.md](../AI_EXTENSION_SPEC.md), [GTA_REALISM_SPEC.md](../GTA_REALISM_SPEC.md) | [phase-1.md](phase-1.md) |
+| **Phase 1** | Visual Closed-Loop MCP, Cinematic Moods, Cutaways & Live Desktop Sync | ✅ Done | [AI_EXTENSION_SPEC.md](../AI_EXTENSION_SPEC.md), [GTA_REALISM_SPEC.md](../GTA_REALISM_SPEC.md) | [phase-1.md](phase-1.md) |
 | **Phase 2** | Semantic Scene IR, `forge.arch` Parametric SDK & GTA Architectural Depth | ⏳ Pending | [BLUEPRINT_DSL_SPEC.md](../BLUEPRINT_DSL_SPEC.md), [GTA_REALISM_SPEC.md](../GTA_REALISM_SPEC.md), [GAME_PERFORMANCE_SPEC.md](../GAME_PERFORMANCE_SPEC.md) | [phase-2.md](phase-2.md) |
 | **Phase 3** | Declarative Blueprint DSL v2.0, Surgical Patching & Hybrid Plugin Authoring | ⏳ Pending | [BLUEPRINT_DSL_SPEC.md](../BLUEPRINT_DSL_SPEC.md), [AI_EXTENSION_SPEC.md](../AI_EXTENSION_SPEC.md) | [phase-3.md](phase-3.md) |
 | **Phase 4** | Production Mesh Compiler, GPU Instancing, Walkable Collisions & SLIM Export | ⏳ Pending | [MESH_COMPILER_SPEC.md](../MESH_COMPILER_SPEC.md), [GAME_PERFORMANCE_SPEC.md](../GAME_PERFORMANCE_SPEC.md) | [phase-4.md](phase-4.md) |

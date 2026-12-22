@@ -23,6 +23,7 @@ def main():
         app.setStyle("Fusion")
         app.setStyleSheet(CSS)
         win = Window(auto_connect="--offline" not in sys.argv)
+        session.command.connect(win.handle_command)
         if QSystemTrayIcon.isSystemTrayAvailable():
             win.tray = Tray(win)
             app.aboutToQuit.connect(win.tray.hide)
@@ -33,7 +34,7 @@ def main():
         QMessageBox.critical(None, "Forge could not start", str(e))
         raise
     if not win.tray or "--tray" not in sys.argv:
-        win.show()
+        restore(win)
     return app.exec()
 
 

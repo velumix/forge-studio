@@ -9,4 +9,8 @@ if not exist ".venv\Scripts\pythonw.exe" (
         exit /b 1
     )
 )
-start "" ".venv\Scripts\pythonw.exe" -m forge
+if /i "%~1"=="--tray" (
+    start "" ".venv\Scripts\pythonw.exe" -m forge --tray
+) else (
+    start "" ".venv\Scripts\pythonw.exe" -m forge
+)

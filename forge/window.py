@@ -3,16 +3,18 @@
 import asyncio
 import re
 import sqlite3
+from contextlib import closing
 from datetime import datetime
 from importlib import import_module
 from pathlib import Path
 from time import monotonic, perf_counter
 
-from PySide6.QtCore import QSize, Qt, QThread, QTimer
+from PySide6.QtCore import QSignalBlocker, QSize, Qt, QThread, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
+    QDoubleSpinBox,
     QFileDialog,
     QInputDialog,
     QMainWindow,
@@ -23,12 +25,16 @@ from PySide6.QtWidgets import (
     QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
+    QWidgetAction,
 )
 
 from . import core, studio
 from .addons import reload_addons
+from .moods import MOODS
 from .panels import CodePane, Inspector, PartsPane, SendDialog
+from .preview_cache import Snapshot
 from .theme import DIM, ORANGE, TEXT, box, btn, icon, label, mark, rule, symbol
+from .view import defaults
 from .viewport import Viewport
 
 
@@ -48,6 +54,11 @@ class StudioTask(QThread):
 
 
 def seed_library(plugins):
+    # Deleted examples must stay deleted across editor restarts.
+    with closing(core.connect()) as db:
+        db.execute("CREATE TABLE IF NOT EXISTS forge_meta(key TEXT PRIMARY KEY)")
+        if db.execute("SELECT 1 FROM forge_meta WHERE key='samples_v1'").fetchone():
+            return
     existing = core.projects()
     samples = (
         []
@@ -70,6 +81,8 @@ def seed_library(plugins):
                 core.save(name, kind, plugins[kind].defaults() | changes)
             except sqlite3.IntegrityError:
                 pass
+    with closing(core.connect()) as db, db:
+        db.execute("INSERT OR IGNORE INTO forge_meta VALUES ('samples_v1')")
 
 
 class Window(QMainWindow):
@@ -125,18 +138,20 @@ class Window(QMainWindow):
         for name, (key, params) in self.library.items():
             if key in self.plugins and self.load(name):
                 break
-        if self.name is None:
+        if not self.library:
+            self.new_draft()
+        elif self.name is None:
             raise ValueError(
                 "No saved projects use available generators. Check the plugins folder."
             )
         if auto_connect:
             QTimer.singleShot(200, self.scan)
         self.poll = QTimer(self, interval=3000)
-        self.poll.timeout.connect(self.refresh_library)
+        self.poll.timeout.connect(self.sync_library)
 
     def showEvent(self, event):
         super().showEvent(event)
-        self.refresh_library()
+        self.sync_library()
         self.poll.start()
 
     def hideEvent(self, event):
@@ -391,10 +406,29 @@ class Window(QMainWindow):
         self.context_btn.setChecked(True)
         self.context_btn.toggled.connect(self.toggle_surroundings)
         row.addWidget(self.context_btn)
-        self.sun = btn("sun", tip="Switch between daylight and sunset")
+        self.sun = btn("sun", tip="Cycle lighting mood")
         self.sun.setCheckable(True)
-        self.sun.toggled.connect(self.set_light)
+        self.sun.clicked.connect(self.cycle_mood)
         row.addWidget(self.sun)
+        self.cut_btn = btn("scissors", tip="Section height  ·  Preview only")
+        self.cut_btn.setCheckable(True)
+        self.cut_btn.clicked.connect(self.section_menu)
+        row.addWidget(self.cut_btn)
+        self.cut_menu = QMenu(self)
+        panel, controls = box(False, (12, 8, 12, 8), 7)
+        controls.addWidget(label("Section height in studs", "strong"))
+        self.cut_height = QDoubleSpinBox()
+        self.cut_height.setRange(0, 12000)
+        self.cut_height.setSpecialValueText("Off")
+        self.cut_height.setSingleStep(0.5)
+        self.cut_height.valueChanged.connect(self.set_section)
+        controls.addWidget(self.cut_height)
+        reset = btn(text="Show full building", kind="outline")
+        reset.clicked.connect(lambda: self.cut_height.setValue(0))
+        controls.addWidget(reset)
+        action = QWidgetAction(self.cut_menu)
+        action.setDefaultWidget(panel)
+        self.cut_menu.addAction(action)
         self.grid = btn("grid-four", tip="Show ground grid")
         self.grid.setCheckable(True)
         self.grid.setChecked(False)
@@ -477,6 +511,7 @@ class Window(QMainWindow):
             self.grid,
             self.hint,
             self.sun,
+            self.cut_btn,
             self.context_btn,
             self.street_btn,
         ):
@@ -500,9 +535,28 @@ class Window(QMainWindow):
         self.view.update()
 
     def set_light(self, evening):
-        self.view.evening = evening
-        self.sun.setIcon(icon("moon" if evening else "sun"))
-        self.view.update()
+        self.set_mood(MOODS[1] if evening else MOODS[0])
+
+    def cycle_mood(self):
+        self.set_mood(MOODS[(MOODS.index(self.view.mood) + 1) % len(MOODS)])
+
+    def set_mood(self, mood):
+        self.view.mood = mood
+        self.sun.setChecked(self.view.evening)
+        self.sun.setIcon(icon(("sun", "sun-horizon", "cloud-rain")[MOODS.index(mood)]))
+        self.sun.setToolTip(mood.replace("_", " ").title() + "  ·  Cycle lighting mood")
+
+    def section_menu(self):
+        self.cut_btn.setChecked(self.view.cut_y > 0)
+        self.cut_menu.popup(self.cut_btn.mapToGlobal(self.cut_btn.rect().bottomLeft()))
+        self.cut_height.setFocus()
+        self.cut_height.selectAll()
+
+    def set_section(self, height):
+        self.cut_btn.setChecked(height > 0)
+        title = f"Section at {height:g} studs" if height > 0 else "Section height"
+        self.cut_btn.setToolTip(title + "  ·  Preview only")
+        self.view.set_cut_y(height)
 
     def preview_image(self):
         self.choose_tab(0)
@@ -537,9 +591,56 @@ class Window(QMainWindow):
         self.inspector.setVisible(flag)
         self.focus_btn.setIcon(icon("arrows-out-simple" if flag else "arrows-in"))
 
+    def handle_command(self, payload):
+        cmd = payload["cmd"]
+        if cmd == "set_view":
+            if "cut_y" in payload:
+                self.cut_height.setValue(max(0, payload["cut_y"] or 0))
+            if "mood" in payload:
+                self.set_mood(payload["mood"])
+            elif "evening" in payload:
+                self.set_light(payload["evening"])
+        elif cmd == "plugins_reloaded":
+            self.reload_tools()
+        elif cmd in ("project_updated", "project_deleted", "reload_project"):
+            self.sync_library(payload["name"] if payload.get("focus") else None)
+
+    def new_draft(self):
+        kind = next(iter(self.plugins))
+        self.name = "Untitled"
+        self.saved = (kind, self.plugins[kind].defaults())
+        self.past.clear()
+        self.future.clear()
+        self.apply_state(self.saved)
+        self.view.home()
+        self.log("No saved projects. Save to create a new project.")
+
+    def sync_library(self, focus=None):
+        """Apply committed writes on IPC or on the fallback poll, never over local edits."""
+        if self.exiting:
+            return
+        previous = self.library.get(self.name)
+        self.refresh_library()
+        active = self.library.get(self.name)
+        target = focus if focus in self.library else self.name
+        if active == previous and target == self.name:
+            return
+        if (self.kind, self.params) != self.saved or QApplication.activeModalWidget():
+            self.log("Project library updated. Your current edits are still open.")
+            return
+        if target not in self.library:
+            target = next(
+                (n for n, (k, _) in self.library.items() if k in self.plugins), None
+            )
+        if target is None:
+            self.new_draft()
+        elif self.load(target, live=True) and focus and self.pages.currentIndex():
+            self.choose_tab(0)
+
     def refresh_library(self, *, force=False):
         current = core.projects()
-        if not force and self.library == current:
+        if not force and tuple(self.library) == tuple(current):
+            self.library = current
             return
         self.library = current
         content, col = box(False, (12, 0, 12, 0), 3)
@@ -556,15 +657,22 @@ class Window(QMainWindow):
         col.addStretch()
         self.project_list.setWidget(content)
 
-    def load(self, name):
+    def load(self, name, *, live=False):
         kind, params = self.library[name]
         if kind not in self.plugins:
             self.log("Missing generator: " + kind)
             return False
-        values = self.plugins[kind].defaults() | params
+        same = self.name == name and self.kind == kind
         try:
             start = perf_counter()
-            scene = self.plugins[kind].generate(values)
+            values = self.plugins[kind].validated(params)
+            snapshot = None
+            if live:
+                try:
+                    snapshot = core.live_preview(name, kind, params)
+                except Exception as exc:  # noqa: BLE001 - A transient cache is never authoritative.
+                    self.log(f"Rebuilding preview: {exc}")
+            scene = snapshot or self.plugins[kind].generate(values)
             cost = perf_counter() - start
         except Exception as exc:  # noqa: BLE001 - A plugin failing to load cannot block other projects.
             self.log(f"Could not open {name}: {exc}")
@@ -573,13 +681,31 @@ class Window(QMainWindow):
         self.saved = (kind, values)
         self.past.clear()
         self.future.clear()
-        self.apply_state(self.saved, scene, cost)
-        self.view.home()
+        if live and same:
+            self.params = values
+            self.last_edit = (None, 0)
+            with QSignalBlocker(self.inspector):
+                for key, control in self.inspector.controls.items():
+                    if type(values[key]) is bool:
+                        control.setChecked(values[key])
+                    else:
+                        control.setValue(values[key])
+                self.inspector.pick(values["palette"])
+            self.generate(scene, cost)
+            self.update_actions()
+        else:
+            self.apply_state(self.saved, scene, cost)
+            self.cut_height.setValue(0)
+            self.view.home()
         self.log("Opened " + name)
         return True
 
     def open_project(self, name):
-        if name != self.name and self.maybe_save() and not self.load(name):
+        if (
+            (name != self.name or self.externally_changed())
+            and self.maybe_save()
+            and not self.load(name)
+        ):
             QMessageBox.warning(self, "Cannot open project", self.entries[-1])
         self.update_actions()
 
@@ -613,9 +739,29 @@ class Window(QMainWindow):
         self.refresh_library()
         self.load(name)
 
+    def externally_changed(self):
+        if self.name not in self.library:
+            return self.name != "Untitled"
+        kind, params = self.library[self.name]
+        return (
+            kind not in self.plugins
+            or (kind, self.plugins[kind].defaults() | params) != self.saved
+        )
+
     def save(self):
         if not self.flush():
             return False
+        self.refresh_library()
+        if self.externally_changed():
+            answer = QMessageBox.question(
+                self,
+                "Project changed outside Forge",
+                "The saved project changed or was deleted. Save your version over it?",
+                QMessageBox.Save | QMessageBox.Cancel,
+                QMessageBox.Cancel,
+            )
+            if answer != QMessageBox.Save:
+                return False
         try:
             core.save(self.name, self.kind, self.params, replace=True)
         except sqlite3.Error as exc:
@@ -692,7 +838,8 @@ class Window(QMainWindow):
         previous = self.kind
         self.kind, self.params = state
         if previous != self.kind:
-            self.sun.setChecked(self.kind in ("azura", "drive"))
+            self.set_light(defaults(self.kind).evening)
+            self.cut_height.setValue(0)
         self.last_edit = (None, 0)
         self.inspector.build(self.plugins[self.kind], self.params)
         self.generate(scene, cost)
@@ -708,19 +855,28 @@ class Window(QMainWindow):
             self.past.append((self.kind, self.params))
             self.apply_state(self.future.pop())
 
+    @property
+    def scene(self):
+        return self._scene.scene if isinstance(self._scene, Snapshot) else self._scene
+
     def generate(self, scene=None, cost=0):
         self.update_timer.stop()
         start = perf_counter()
         self.valid = False
         try:
-            self.scene = scene or self.plugins[self.kind].generate(self.params)
-            self.view.set_scene(self.scene, self.kind)
+            self._scene = scene or self.plugins[self.kind].generate(self.params)
+            self.view.set_scene(self._scene, self.kind)
         except Exception as e:  # noqa: BLE001 - Preserve undo and let users fix generator errors.
             self.total.setText("Invalid scene")
             self.log("Generation failed: " + str(e))
             return False
         self.valid = True
-        self.total.setText(f"{len(self.scene.parts):,} parts")
+        count = (
+            self._scene.count
+            if isinstance(self._scene, Snapshot)
+            else len(self.scene.parts)
+        )
+        self.total.setText(f"{count:,} parts")
         self.timing.setText(f"{(perf_counter() - start + cost) * 1000:.1f} ms")
         self.timing.setToolTip("Time to generate the scene and prepare instance data")
         if self.pages.currentIndex() != 0:

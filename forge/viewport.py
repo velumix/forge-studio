@@ -7,8 +7,11 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPen, QSurfaceFormat
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import QWidget
 
-from .geometry import basis, frame_guide, part_bounds
-from .renderer import Renderer, frame, pack
+from .geometry import basis
+from .moods import MOODS, resolve
+from .preview_cache import Snapshot
+from .renderer import Renderer, frame
+from .view import defaults, prepare, street_pitch
 
 
 class Axes(QWidget):
@@ -57,7 +60,9 @@ class Viewport(QOpenGLWidget):
         self.data = None
         self.grid = False
         self.surroundings = True
-        self.default = (27, 7)
+        self.default = defaults("apartment").angles
+        self.home_zoom = 1.0
+        self.cut_y = 0.0
         self.evening = False
         self.refine = QTimer(self, singleShot=True, interval=150)
         self.refine.timeout.connect(self.update)
@@ -65,11 +70,32 @@ class Viewport(QOpenGLWidget):
         self.axes = Axes(self)
         self.home()
 
+    @property
+    def mood(self):
+        return self._mood
+
+    @mood.setter
+    def mood(self, value):
+        self._mood = resolve(value)
+        self.update()
+
+    @property
+    def evening(self):
+        return self.mood != MOODS[0]
+
+    @evening.setter
+    def evening(self, enabled):
+        self.mood = MOODS[1] if enabled else MOODS[0]
+
+    @property
+    def night(self):
+        return self.mood == MOODS[2]
+
     def home(self):
         self.yaw, self.pitch = self.default
         self.pan = np.zeros(2)
         self.axes.update()
-        self.set_zoom(1.075 if getattr(self, "site", (0, 0, 0))[2] >= 4 else 1.0)
+        self.set_zoom(self.home_zoom)
 
     def set_zoom(self, z):
         self.zoom = min(6.0, max(0.25, z))
@@ -81,57 +107,30 @@ class Viewport(QOpenGLWidget):
             return
         self.home()
         self.yaw = 17.0
-        # Derive pitch from the orbit distance so the lens sits at 6 studs above grade.
-        result = frame(
-            self.center,
-            self.extent,
-            self.yaw,
-            0,
-            self.width() / max(self.height(), 1),
-            1,
-            self.pan,
-            self.guide,
-        )
-        distance = np.linalg.norm(result[2] - self.center)
-        self.pitch = float(
-            np.degrees(np.arcsin(np.clip((6 - self.center[1]) / distance, -0.95, 0.95)))
-        )
+        self.pitch = street_pitch(self, self.width() / max(self.height(), 1))
         self.axes.update()
         self.set_zoom(1.04)
 
+    def set_cut_y(self, value):
+        self.cut_y = float(value)
+        self.update()
+
     def set_scene(self, scene, kind="apartment"):
-        self.data = pack(scene.parts)
-        lamps = [
-            (*p.position, 15 if p.name == "Diffuser" else 8)
-            for p in scene.parts
-            if p.name in ("Diffuser", "Lamp", "Canopy light") and p.material == "Neon"
-        ]
-        self.lights = np.zeros((32, 4), dtype="f4")
-        self.light_count = min(len(lamps), 32)
-        if lamps:
-            self.lights[: self.light_count] = lamps[:32]
-        lo, hi = part_bounds(scene.parts)
-        low, high = lo.min(axis=0), hi.max(axis=0)
-        self.center = (high + low) * 0.5
-        self.extent = high - low
-        floor = scene.parts[0]
-        self.site = (
-            floor.size[0] / 2,
-            floor.size[2] / 2 + floor.position[2],
-            {"apartment": 1, "city": 2, "park": 3, "azura": 4, "drive": 5}.get(kind, 0),
-        )
-        default = {
-            "apartment": (27, 7),
-            "city": (32, 23),
-            "park": (30, 21),
-            "azura": (19, -5),
-            "drive": (14, 4),
-        }.get(kind, (34, 23))
-        self.guide = frame_guide(lo, hi, self.center, default)
-        if self.default != default:
-            self.default = default
+        previous = self.default
+        if not isinstance(scene, Snapshot):
+            prepare(self, scene, kind)
+        else:
+            prepared = scene.view
+            config = defaults(kind)
+            self.default, self.home_zoom = config.angles, config.zoom
+            self.data = prepared["data"]
+            self.center, self.extent = prepared["center"], prepared["extent"]
+            self.lights, self.light_count = prepared["lights"], prepared["light_count"]
+            self.guide, self.site = prepared["guide"], prepared["site"]
+            self.dirty = True
+            self.refine.start()
+        if previous != self.default:
             self.home()
-        self.dirty = True
         self.update()
 
     def initializeGL(self):

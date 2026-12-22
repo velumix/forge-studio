@@ -198,3 +198,44 @@ def test_reload_failure_preserves_last_good_modules(win, monkeypatch):
     assert sys.modules["plugins.apartment"] is old
     assert win.plugins["apartment"] is old.plugin
     assert win.params["floors"] == 8 and win.flush()
+
+
+def test_mood_section_and_legacy_evening(win):
+    win.handle_command({"cmd": "set_view", "mood": "neon_rain_night", "cut_y": 12.5})
+    assert win.view.cut_y == 12.5 and win.view.night and win.cut_btn.isChecked()
+    win.sun.click()
+    assert win.view.mood == "los_santos_day"
+    win.handle_command({"cmd": "set_view", "evening": True, "cut_y": 0})
+    assert win.view.mood == "vice_city_golden" and not win.cut_btn.isChecked()
+    win.view.evening = False
+    assert not win.view.night and win.view.mood == "los_santos_day"
+
+
+def test_sync_active_project_and_keep_unsaved_edits(win, monkeypatch):
+    params = win.params | {"floors": 8}
+    scene = win.plugins[win.kind].generate(params)
+    core.save(win.name, win.kind, params, replace=True, preview=scene)
+    win.view.set_zoom(2)
+    win.handle_command({"cmd": "project_updated", "name": win.name})
+    assert win.scene == scene and win.params == params and win.view.zoom == 2
+    win.edit("floors", 9)
+    core.save(win.name, win.kind, params | {"floors": 10}, replace=True)
+    win.sync_library()
+    assert win.params["floors"] == 9
+    monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.Cancel)
+    assert not win.save()
+    assert core.projects()[win.name][1]["floors"] == 10
+
+
+def test_sync_focus_and_delete(win):
+    from forge import projects
+
+    win.handle_command({"cmd": "project_updated", "name": "Ocean Drive", "focus": True})
+    assert win.name == "Ocean Drive"
+    projects.delete(win.name)
+    win.handle_command({"cmd": "project_deleted", "name": "Ocean Drive"})
+    assert win.name != "Ocean Drive" and "Ocean Drive" not in win.projects
+    from forge.window import seed_library
+
+    seed_library(win.plugins)
+    assert "Ocean Drive" not in core.projects()

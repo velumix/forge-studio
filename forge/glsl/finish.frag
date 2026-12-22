@@ -11,6 +11,7 @@ uniform float nearPlane;
 uniform float radius;
 uniform bool fast;
 uniform bool evening;
+uniform bool night;
 uniform bool coast;
 in vec2 uv;
 out vec4 frag;
@@ -53,11 +54,15 @@ void main(){
         vec3 view=transpose(basis)*normalize(vec3((uv*2.-1.-offset)*slope,-1.));
         vec3 top=evening?vec3(.096,.18,.38):vec3(.135,.35,.66);
         vec3 haze=evening?vec3(1.51,.86,.54):vec3(1.1,1.14,1.19);
+        if(night){
+            top=vec3(.009,.017,.058);
+            haze=vec3(.038,.067,.132);
+        }
         mainColor=mix(haze,top,sqrt(clamp(view.y*3.7,0.,1.)));
         vec2 st=view.xz*.063/(max(view.y,0.)+.056);
         float cloud=texture(grain,st).b*.64+texture(grain,st*2.3).b*.36;
         mainColor=mix(mainColor,haze*1.3,smoothstep(.49,.71,cloud)*smoothstep(.0,.17,view.y)*.73);
-        if(coast){
+        if(coast && !night){
             float y=max(view.y,0.);
             vec3 deep=evening?vec3(.051,.052,.304):vec3(.066,.385,.925);
             vec3 band=evening?vec3(.875,.174,.4):vec3(.14,.65,1.);
@@ -77,7 +82,7 @@ void main(){
         mainColor*=mix(ao,1.,smoothstep(.9,2.3,mainColor.r)*.48);
         mainColor+=max(avg-.88,vec3(0.))*.085;
     }
-    if(coast && evening){
+    if((coast && evening) || night){
         vec3 nearGlow=textureLod(scene,uv,3.3).rgb;
         vec3 glow=textureLod(scene,uv,5.3).rgb;
         mainColor+=.18*max(nearGlow-.235,vec3(0.))+.19*max(glow-.185,vec3(0.));
