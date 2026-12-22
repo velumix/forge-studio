@@ -28,11 +28,15 @@ Every generated texture set obeys strict color-space and channel contracts so as
 
 | Output File / glTF Slot | Color Space | Channel Layout | Resolution Tiers |
 | --- | --- | --- | --- |
-| `*_Color.png` (`baseColorTexture`) | **sRGB** (8-bit RGB/RGBA) | Base albedo tinted by Blueprint palette + subtle `15–25%` cavity AO baked into grooves/mortar | `512` (preview) / `1024` (standard) / `2048` (hero) |
-| `*_Normal.png` (`normalTexture`) | **Linear** (8-bit RGB) | **OpenGL tangent-space (`+Y` up)**, neutral `(128, 128, 255)`, periodic Scharr filter from float32 heightfield | Matched 1:1 with Color |
+| `*_Color.png` (`baseColorTexture`) | **sRGB** (8-bit RGB/RGBA) | Base albedo tinted by Blueprint palette + subtle `15–25%` cavity AO baked into grooves/mortar | `1024` (city block) / **`2048` (hero default)** / **`4096` (showcase)** |
+| `*_Normal.png` (`normalTexture`) | **Linear** (8-bit RGB) | **OpenGL tangent-space (`+Y` up)**, neutral `(128, 128, 255)`, multi-scale periodic Scharr filter from float32 heightfield | Matched 1:1 with Color |
 | `*_ORM.png` (`occlusionTexture` + `metallicRoughnessTexture`) | **Linear** (8-bit RGB) | **R = AO**, **G = Roughness**, **B = Metalness** (single packed image for `.glb`!) | Matched 1:1 with Color |
 | `*_Roughness.png` & `*_Metalness.png` | **Linear** (8-bit L) | Unpacked grayscale maps for Roblox `SurfaceAppearance` inspection & custom scripts | Matched 1:1 with Color |
-| `*_Emissive.png` (`emissiveTexture`) | **sRGB** (8-bit RGB) | Self-illuminated neon lettering, lit upper-floor windows, marquee bulbs (`0,0,0` where unlit) | Matched 1:1 with Color |
+| `*_Emissive.png` (`emissiveTexture`) | **sRGB** (8-bit RGB) | Self-illuminated neon lettering, lit upper-floor windows, backlit frosted panels, marquee bulbs (`0,0,0` where unlit) | Matched 1:1 with Color |
+
+### Hero Quality & Extensibility Architecture
+- **Substance-Inspired Multi-Scale Node Graph**: Combines macro world-scale weathering, meso structural patterns (mortar joints, Voronoi cracks, warped FBM marble veins, brick chip masks, plank grain), and micro surface grain (brushed anisotropy, stone pitting, plaster trowel stipple) so textures stay tack-sharp even when a player walks right up to a wall!
+- **Image-to-PBR Material Extractor (`forge/textures/from_image.py`)**: Allows Forge Studio (or an AI image tool) to feed in *any* seamless bespoke hero artwork (e.g., ornate stained glass, custom Art Deco frieze, hand-painted mural, exotic marble slab) and automatically synthesize physically calibrated **multi-frequency OpenGL Normal, Roughness, Metalness, and Cavity AO maps** aligned to the exact same pixel grid!
 
 ### Critical Roblox PBR Guardrails
 - **Identical Grid Rule**: All maps bound to one `SurfaceAppearance` / glTF material MUST share exact pixel dimensions (`W × H`).
@@ -71,7 +75,16 @@ Every material accepts `tint` (hex color from the Blueprint palette), `wear` (`0
 | **Metal** | `brushed_brass` | `4 × 4` | `0.24–0.36` | `0.95` | Directional brushed anisotropy normal/roughness streaks |
 | **Metal** | `anodized_bronze` | `4 × 4` | `0.28–0.40` | `0.90` | Warm architectural curtain-wall mullion finish |
 | **Metal** | `blackened_steel` | `4 × 4` | `0.36–0.52` | `0.88` | Industrial structural beam & railing finish |
-| **Glazing** | `architectural_glass` | `8 × 8` | `0.06–0.12` | `0.05` | Subtle architectural pane wave normal + low roughness reflection |
+| **Metal** | `champagne_aluminum` | `4 × 4` | `0.20–0.32` | `0.96` | Sleek modern luxury trim, soffit panels & elevator cabs |
+| **Luxury/Hero** | `veined_marble` | `10 × 10` | `0.10–0.22` | `0.0` | Domain-warped Calacatta/Nero mineral veins + mirror-honed polish |
+| **Luxury/Hero** | `glazed_ceramic_tile` | `4 × 4` | Tile `0.12`, Grout `0.85` | `0.0` | Rich emerald/cobalt/ivory undulating handmade ceramic glaze |
+| **Luxury/Hero** | `shou_sugi_ban` | `6 × 6` | `0.55–0.78` | `0.0` | Charred Japanese cedar alligator-grain relief + satin wood sheen |
+| **Luxury/Hero** | `woven_carpet` | `4 × 4` | `0.86–0.95` | `0.0` | Geometric hotel/lobby weave micro-normal + soft sheen breakup |
+| **Glazing** | `architectural_glass` | `8 × 8` | `0.04–0.10` | `0.05` | True transparent refractive/reflective glazing with subtle pane wave normal |
+| **Glazing** | `fluted_frosted_glass` | `4 × 4` | `0.22–0.38` | `0.04` | Vertical reeded/fluted translucent glass catching dramatic backlit glow |
+| **Glazing** | `stained_leaded_glass` | `8 × 8` | Glass `0.10`, Lead `0.45` | `0.0 / 0.85` | Jewel-toned geometric/gothic leaded glass with raised metal came normals |
+| **Glazing** | `dichroic_glass` | `8 × 8` | `0.06–0.14` | `0.35` | Iridescent color-shifting modern facade/canopy accent glazing |
+| **Water** | `pool_water_caustic` | `8 × 8` | `0.04–0.08` | `0.02` | Translucent rippling pool/fountain water normal + caustic shimmer |
 
 ---
 

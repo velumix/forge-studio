@@ -68,21 +68,23 @@ Roblox's `TintMask` mode uses the **alpha channel of `ColorMap`** to selectively
 
 ---
 
-## 4. Pillar 3: Transparency, Glass & Overdraw Discipline
+## 4. Pillar 3: Real Transparent Glass & Smart Overdraw Engineering
 
-In Roblox, every semi-transparent `MeshPart` (`Transparency > 0`) or `AlphaMode = Transparency` surface:
-- Breaks opaque GPU batching (incurs per-object/sorted draw calls),
-- Forces forward alpha-blended rendering with expensive screen overdraw when players look through multiple windows in a line.
+Transparent glass is one of the strongest visual signatures of realistic, modern, and luxury architecture (panoramic lobbies, curved glass corners, fluted frosted partitions, glass skylights, glass elevators, stained glass, infinity pools). Rather than banning transparent glass, Forge Studio keeps **real transparent glass first-class** while eliminating the *reason* it normally slows Roblox down:
 
-### Forge Studio Glass Policy
-1. **Non-Enterable Stories (Upper Floors, Background Buildings)**:
-   - Emit **opaque reflective window surfaces (`Transparency = 0`, `AlphaMode = Overlay`)** backed by Forge's procedural **Interior Window Atlas** (`ColorMap` + subtle `EmissiveMap` curtains/blinds/lit ceilings + low roughness `0.08` for crisp sky/city reflection).
-   - **Cost**: **1 batched opaque draw call**, **0% transparency overdraw**, and **zero hidden interior geometry**!
-2. **Enterable Stories (Ground Lobbies, Storefronts, Walkable Suites)**:
-   - Keep real see-through glazing on **dedicated `*_Glass` MeshParts** (`CastShadow = false`, `CanQuery = false`, `CanTouch = false`), strictly separated from opaque frames/mullions.
-   - Avoid stacking > 2 transparent panes along typical sightlines.
-3. **Foliage**:
-   - Prefer crisp **opaque leaf cards / low-poly frond clusters** or alpha-cutout (`Transparency = 0` hard edges) over soft alpha-blended leaf planes so trees batch cleanly and avoid mobile fill-rate collapse!
+### Why Naive Glass Hurts FPS vs. Forge's Consolidated Glass Architecture
+- **Naive Mistake:** Placing **400 separate semi-transparent window `Part`s** on a building -> creates 400 unbatched draw calls and heavy alpha sorting overhead!
+- **Forge Studio Solution — Consolidated `*_Glass` MeshParts (`1–4` Draw Calls Total!)**:
+  - Merge co-material glass panes per building/facade zone into **1–4 consolidated `*_Glass` `MeshPart`s** (`CastShadow = false`, `CanQuery = false`, `CanTouch = false`, `doubleSided = true` or thin solidified panes).
+  - Supports **both** Roblox native **`Enum.Material.Glass`** (true engine refraction + crisp sky reflections!) AND PBR **`SurfaceAppearance` (`AlphaMode = Transparency`, `MeshPart.Transparency >= 0.02`)** for frosted, fluted, tinted, etched, dichroic, and stained/leaded glass!
+
+### Three Configurable Glass Modes (`Blueprint.glass_mode`)
+1. **`real_glass` (Default for Hero, Enterable & Showcase Buildings):** True see-through transparent glass across all visible glazing (lobbies, upper windows, skylights, glass railings, panoramic elevators), consolidated into minimal `*_Glass` MeshParts so draw calls stay ultra-low (`<= 6` per building!).
+2. **`hybrid_glass` (Default for Dense Multi-Building City Blocks):** Real transparent glass on all ground floors, lobbies, atriums, balconies, skylights, and focal hero facades; optional deep reflective glass on distant non-enterable upper towers.
+3. **`opaque_atlas` (Opt-in Distant Skyline Mode):** Opaque reflective interior-window atlas (`Transparency = 0`) reserved strictly for ultra-distant background skyline blocks (`> 20` buildings).
+
+### Foliage
+- Prefer crisp alpha-cutout (`Transparency = 0` hard edges) or sculpted low-poly frond clusters over stacked soft alpha-blended leaf planes so trees batch cleanly and look sharp in sunlight.
 
 ---
 

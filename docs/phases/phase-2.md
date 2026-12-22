@@ -17,8 +17,9 @@ Read:
 - `docs/ROADMAP.md` (Phase 2)
 - `docs/phases/README.md`
 - `docs/ARCHITECTURE.md` (Section 2.1 & 2.2)
-- `docs/BLUEPRINT_DSL_SPEC.md` (Sections 2, 3, and 5 — R15 standards, footprints, facade grammar, topology-first interiors, `forge.arch` SDK contract)
-- `docs/GAME_PERFORMANCE_SPEC.md` (Section 2 & 5 — Hybrid Shell vs GPU-Instanced Kit tagging, `Exterior` vs `Interior` grouping, `CanQuery`/`CanTouch`/`CastShadow` role metadata)
+- `docs/BLUEPRINT_DSL_SPEC.md` (Sections 2, 3, and 5 — heroic 3rd-person R15 standards, footprints, facade grammar, topology-first interiors, `forge.arch` SDK contract)
+- `docs/BUILDING_PHILOSOPHY.md` (Vitruvian load paths, Entrance Transition, Compression & Release, 3rd-person scale exaggeration, expressive cantilevers/skybridges/curved glass/panoramic elevators)
+- `docs/GAME_PERFORMANCE_SPEC.md` (Section 2, 4 & 5 — Hybrid Shell vs GPU-Instanced Kit tagging, Consolidated Real Transparent Glass, `Exterior` vs `Interior` grouping, `CanQuery`/`CanTouch`/`CastShadow` role metadata)
 - `docs/GTA_REALISM_SPEC.md` (Sections 2 & 4 — tripartite depth reveals, facade asymmetry, rooftop greebles, curb-clustered street dressing, rear alley detail)
 - Existing code: `forge/core.py`, `forge/geometry.py`, `forge/renderer.py`, `forge/viewport.py`, `forge/headless.py`.
 

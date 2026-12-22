@@ -6,6 +6,7 @@ This roadmap breaks the transformation of **Forge Studio** into **6 clean, testa
 - [docs/RESEARCH.md](RESEARCH.md) — Baseline `v0.1.0` audit & verified technical constraints
 - [docs/GAME_PERFORMANCE_SPEC.md](GAME_PERFORMANCE_SPEC.md) — AAA & Roblox performance engineering (hybrid shell + GPU instancing, trim sheets, `AlphaMode.TintMask`, `SLIM` HLOD, occlusion culling, overdraw & Future lighting budgets)
 - [docs/GTA_REALISM_SPEC.md](GTA_REALISM_SPEC.md) — GTA V / VI architectural realism standard (tripartite depth reveals, 5-layer PBR weathering & wet puddles, urban decals, rooftop greebles, curb-clustered street dressing & Roblox Unified Realistic Lighting presets)
+- [docs/BUILDING_PHILOSOPHY.md](BUILDING_PHILOSOPHY.md) — Architectural & game level-design philosophy (Vitruvian triad, Christopher Alexander's Pattern Language, Compression & Release, 3rd-person Roblox scale, Kevin Lynch urban legibility & expressive "break-the-mold" architecture)
 - [docs/ARCHITECTURE.md](ARCHITECTURE.md) — System overview & repository layout
 - [docs/BLUEPRINT_DSL_SPEC.md](BLUEPRINT_DSL_SPEC.md) — Blueprint DSL v2.0 schema, topology-first floorplan solver, facade grammar & `forge.arch` SDK
 - [docs/MESH_COMPILER_SPEC.md](MESH_COMPILER_SPEC.md) — `manifold3d` CSG, `<= 18k`-tri chunking, dual UVs/tangents, 2D wall collision decomposition & `.glb`/Open Cloud export

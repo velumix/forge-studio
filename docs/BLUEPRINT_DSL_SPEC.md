@@ -21,17 +21,17 @@ Forge Studio solves this with a **Two-Layer Hybrid Authoring System**:
 All Blueprint and `forge.arch` coordinates use **Roblox Studs** (matching existing Forge Studio plugins and Roblox Studio):
 - **Right-Handed Y-Up** (matching Roblox Studio & glTF 2.0): `+X` = East/Right, `+Y` = Up, `+Z` = South/Front (facing street/camera).
 - **Scale Conversion**: `1 stud = 0.28 meters` (`1 meter = 25/7 ≈ 3.5714 studs`). The `.glb` compiler automatically multiplies by `0.28` for meter-unit glTF 2.0 export (see [MESH_COMPILER_SPEC.md](MESH_COMPILER_SPEC.md)).
-- **Roblox R15 Avatar Architectural Standards (Enforced by Solvers & QA)**:
-  | Element | Minimum (Studs) | Recommended Standard (Studs) |
+- **Roblox R15 + Third-Person Camera Architectural Standards** *(see [BUILDING_PHILOSOPHY.md](BUILDING_PHILOSOPHY.md) Section 3 — scaled ~1.3×–1.5× over real-world metric so Roblox's orbiting 3rd-person camera never snags or feels claustrophobic)*:
+  | Element | Hard Minimum (Studs) | Heroic 3rd-Person Default (Studs) |
   | --- | --- | --- |
   | R15 Standing Avatar Bounding Box | `2.0 W × 5.0 H × 1.0 D` | Clearance capsule `2.5 × 5.5 × 2.5` |
-  | Interior Doorway Clear Opening | `4.0 W × 7.0 H` | `4.5 W × 8.0 H` (double: `8.0 W × 8.5 H`) |
-  | Corridor / Hallway Clear Width | `4.5 W` | `6.0–8.0 W` |
-  | Standard Residential/Office Story Height | `10.0` | `11.0–12.0` (ground lobby: `14.0–18.0`) |
+  | Interior Doorway Clear Opening | `4.5 W × 7.5 H` | **`5.5 W × 8.5 H`** (double entry: **`10.0 W × 9.5 H`**) |
+  | Corridor / Hallway Clear Width | `5.0 W` | **`6.5–8.5 W`** |
+  | Standard Enterable Story Height | `10.5` | **`11.5–13.0`** (public lobby/atrium: **`16.0–22.0`**) |
   | Exterior Wall Thickness | `0.8` | `1.0–1.5` (interior partitions: `0.5–0.75`) |
   | Floor Slab Thickness | `0.6` | `0.8–1.2` |
-  | Stair Step Rise / Tread Run | Rise `<= 1.2`, Run `>= 1.1` | Rise `0.75–0.9`, Run `1.2–1.5`, Width `>= 4.5` |
-  | Stair Headroom Clearance | `6.0` | `7.5+` |
+  | Stair Step Rise / Tread Run | Rise `<= 1.2`, Run `>= 1.1` | Rise `0.75–0.9`, Run `1.2–1.5`, Width **`5.5–7.0`** |
+  | Stair Headroom Clearance | `6.5` | **`8.0+`** |
   | Balcony / Guardrail Height | `3.2` | `3.5–3.8` |
 
 ---
