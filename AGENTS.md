@@ -1,0 +1,24 @@
+# AGENTS.md — Forge Studio Engineering & AI Extension Guide
+
+Forge Studio is a Python + PySide6 + ModernGL + MCP architectural creation engine and Roblox compiler.
+
+## Architecture & Roadmap Docs (Read First)
+- [docs/RESEARCH.md](docs/RESEARCH.md) — Baseline `v0.1.0` audit and verified technical constraints (Roblox 20k-tri `MeshPart` ceiling, `SurfaceAppearance` PBR maps, `manifold3d`/`trimesh`/`xatlas`, headless ModernGL, multimodal MCP).
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Target v2 system design (Semantic Scene IR, Hybrid Blueprint DSL + `forge.arch` SDK, Mesh Compiler, In-App PBR Texture Engine, Hybrid Walkable Collisions, Universal MCP Server).
+- [docs/ROADMAP.md](docs/ROADMAP.md) — 6-phase implementation roadmap and milestone exit gates.
+
+## Development & Verification Commands (Windows PowerShell)
+```powershell
+uv sync --frozen
+uv run python -m pytest -q
+uv run ruff check .
+```
+
+## Core Engineering Guardrails
+1. **Keep Baseline Backward-Compatible**: Existing plugins (`plugins/apartment.py`, `plugins/azura.py`, `plugins/city.py`, `plugins/drive.py`, `plugins/park.py`) and existing `tests/test_core.py` / `tests/test_luau.py` / `tests/test_studio.py` / `tests/test_window.py` must remain green at every phase.
+2. **Respect Roblox Hard Ceilings**:
+   - Every compiled `MeshPart` must stay strictly `<= 18,000` triangles (safety margin under Roblox's `20,000` hard cap) and `<= 2,048` studs max extent.
+   - Walkable interiors MUST use the **Invisible Collision Hybrid** (visual `MeshPart`s `CanCollide = false`, paired with clean primitive `Part`/`Wedge` colliders leaving exact voids at doorways and smooth stairs).
+   - PBR texture sets (`ColorMap`, `NormalMap`, `RoughnessMap`, `MetalnessMap`, `EmissiveMap`) must share identical pixel resolution grids and clean non-overlapping/world-calibrated UVs.
+3. **Always Verify Visually & Structurally**: When building or modifying scenes/compilers, run headless visual renders (`forge.headless` / `tests.render`) and spatial QA checks before finalizing.
+4. **No Arbitrary Studio Writes Without Consent**: Keep Roblox Studio insertion explicit and safe (Edit-mode verification before `execute_luau` or Open Cloud upload).

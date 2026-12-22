@@ -1,0 +1,27 @@
+#version 330
+uniform mat4 camera;
+in vec3 point;
+in vec3 normal;
+in float tone;
+in vec3 center;
+in vec3 size;
+in vec4 tint;
+in vec4 orient;
+out vec3 world;
+out vec3 local;
+out vec3 n;
+out vec4 color;
+flat out int surface;
+flat out vec3 dimensions;
+void main(){
+    vec3 c=cos(orient.xyz),s=sin(orient.xyz);
+    mat3 axes=mat3(c.y*c.z,c.x*s.z+s.x*s.y*c.z,s.x*s.z-c.x*s.y*c.z,
+        -c.y*s.z,c.x*c.z-s.x*s.y*s.z,s.x*c.z+c.x*s.y*s.z,s.y,-s.x*c.y,c.x*c.y);
+    dimensions=size;
+    local=point;
+    world=center+axes*(point*size);
+    n=axes*normal;
+    surface=int(orient.w);
+    color=vec4(tint.rgb*tone,tint.a);
+    gl_Position=camera*vec4(world,1);
+}

@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "forge": {
+      "command": "C:/Users/c0dec/OneDrive/Desktop/PythonCode/.venv/Scripts/python.exe",
+      "args": ["-m", "forge.server"],
+      "cwd": "C:/Users/c0dec/OneDrive/Desktop/PythonCode"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+---
+description: Forge Studio architectural engine, MCP server, and Roblox mesh/PBR compiler conventions
+globs: ["forge/**/*.py", "plugins/**/*.py", "extensions/**/*.py", "tests/**/*.py", "docs/**/*.md"]
+alwaysApply: true
+---
+
+# Forge Studio — Cursor Rules
+
+1. Read `docs/ARCHITECTURE.md` and `docs/ROADMAP.md` before adding new modules or MCP tools.
+2. Run `uv run python -m pytest -q` and `uv run ruff check .` after every code change.
+3. Preserve backward compatibility with legacy `forge.core.Scene` plugins while building v2 modules (`forge/ir.py`, `forge/arch/`, `forge/blueprint/`, `forge/compiler/`, `forge/textures/`, `forge/qa/`, `forge/headless.py`).
+4. Target Roblox constraints on all compiled assets:
+   - `<= 18,000` triangles per `MeshPart` (hard ceiling `20,000`).
+   - Walkable interiors use lightweight invisible primitive colliders (`CanCollide=true`) paired with visual `MeshPart`s (`CanCollide=false`).
+   - All in-app generated PBR maps (`ColorMap`, `NormalMap`, `RoughnessMap`, `MetalnessMap`, `EmissiveMap`) must be resolution-aligned and embedded in `.glb` exports.
+5. Keep MCP tools deterministic, schema-validated, and returning actionable structured errors (and `ImageContent` PNGs for visual preview tools).
