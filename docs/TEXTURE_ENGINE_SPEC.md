@@ -97,6 +97,12 @@ Per [GAME_PERFORMANCE_SPEC.md](GAME_PERFORMANCE_SPEC.md), VRAM is the #1 mobile 
 - **Horizontal Trim Sheets (`1024×1024` / `2048×2048`)**: Packs 6 seamlessly tiling horizontal architectural bands (plinth/curb, molded cornice with baked bevel normals, window mullion/sill metal, louvers/railings, decorative Art Deco/classical frieze, roof flashing/caps) into **1 shared PBR material** covering ~80% of all building trim.
 - **Roblox `SurfaceAppearance.AlphaMode = Enum.AlphaMode.TintMask` Mode**: Generates reusable neutral-grayscale base `ColorMap`s whose **Alpha channel masks tintable surfaces** (e.g., `Alpha = 255` on brick faces, `Alpha = 0` on neutral mortar joints). A 20-building city district can display 20 distinct color palettes via `SurfaceAppearance.Color` while storing **only ONE PBR texture set in GPU VRAM**!
 
+### 4.4 5-Layer GTA "Sandwich" Weathering, Wetness Puddles & Urban Decal Atlas
+Per [GTA_REALISM_SPEC.md](GTA_REALISM_SPEC.md), all architectural materials accept `weathering (0.0–1.0)` and `wetness (0.0–1.0)`:
+- **5-Layer Procedural Stack**: Base substrate -> macro sun-bleaching noise -> multi-scale roughness breakup -> vertical ground splash-back grime + downward rain streaks below sills/cornices -> cavity AO & edge wear.
+- **Wetness Puddle Mask**: On `asphalt_road`, `limestone_paver`, and flat roofs, organic puddle masks drop `Roughness` to `0.05–0.10`, darken wet albedo by `~40%`, and flatten micro-normals for Vice City / GTA post-rain neon reflections!
+- **Shared Urban Decal Atlas (`forge/textures/decals.py`)**: One `1024×1024` PBR atlas (oil stains, asphalt cracks, manhole covers, storm grates, wall rain streaks, vent grilles, posters/stickers) placed as zero-collision `+0.025`-stud offset quads (`1` shared draw call across an entire city block).
+
 ---
 
 ## 5. Viewport PBR Upgrade (`forge/renderer.py` & `forge/glsl/object.frag`)

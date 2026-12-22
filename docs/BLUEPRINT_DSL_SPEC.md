@@ -69,9 +69,19 @@ All Blueprint and `forge.arch` coordinates use **Roblox Studs** (matching existi
   "site": { ... },
   "buildings": [ ... ],
   "signage": [ ... ],
+  "realism": {
+    "mood": "vice_city_golden",
+    "weathering": 0.35,
+    "wetness": 0.45,
+    "rooftop_greebles": "rich",
+    "street_dressing": "lively",
+    "decals": true,
+    "back_alley_detail": true
+  },
   "lighting": { "default_time": "day", "interior_warmth": 2900 }
 }
 ```
+*(See [GTA_REALISM_SPEC.md](GTA_REALISM_SPEC.md) for the exact weathering stack, curb-clustered street dressing, rooftop greebles, and Roblox Realistic Lighting mood presets driven by the `realism` block.)*
 - **Style Presets (`style`)**: Supply coherent defaults for wall thickness, bay spacing, cornice depth, window proportions, muntin profiles, and roof crowns. Any explicit field overrides the preset.
   - Built-in styles: `art_deco`, `modern_glass`, `beaux_arts`, `brutalist`, `brownstone`, `industrial_loft`, `civic_classical`, `japanese_commercial`, `mediterranean`, `gothic_revival`.
 
