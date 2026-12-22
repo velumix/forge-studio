@@ -89,6 +89,8 @@ class Project:
                 raise ValueError(
                     "Project changed during generation. Refresh and retry."
                 )
+            if self.generator == "blueprint" and settings != self.settings:
+                core.remember_blueprint(db, self.name, self.settings)
             core.cache_preview(db, self.name, self.generator, settings, scene)
         return replace(self, settings=settings, modified=modified)
 
@@ -122,6 +124,7 @@ def delete(name: str) -> str | None:
             "DELETE FROM projects WHERE name=? RETURNING name", (name.strip(),)
         ).fetchone()
         if row:
+            db.execute("DELETE FROM blueprint_history WHERE name=?", (row[0],))
             core.invalidate_preview(db, row[0])
             return row[0]
     return None

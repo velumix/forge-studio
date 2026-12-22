@@ -1,4 +1,4 @@
-"""Local Forge tools and visual previews. No Studio writes or code execution."""
+"""Local Forge projects, isolated generator authoring and visual previews."""
 
 import base64
 import json
@@ -13,7 +13,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.types import ImageContent, TextContent, ToolAnnotations
 from pydantic import Field, StrictFloat
 
-from . import core, projects
+from . import blueprint, core, projects
 from .geometry import bounds
 from .ipc import notify_desktop
 from .moods import MOODS
@@ -34,7 +34,9 @@ CREATE = UPDATE.model_copy(update={"idempotentHint": False})
 DELETE = UPDATE.model_copy(update={"destructiveHint": True})
 
 
-def _plugin(key: str) -> core.Plugin:
+def _plugin(key: str):
+    if key == "blueprint":
+        return blueprint.generator
     if key not in plugins:
         raise ValueError(f"The project uses an unavailable generator: {key}")
     return plugins[key]
@@ -49,14 +51,31 @@ def _bounds(scene: core.Scene) -> dict:
     }
 
 
+def _architecture(graph):
+    from .ir import Room, Story
+
+    nodes = list(graph.nodes())
+    return {
+        "rooms": sum(isinstance(n, Room) for n in nodes),
+        "adjacency": [
+            {"story": s.id, "connections": s.metadata["connections"]}
+            for s in nodes
+            if isinstance(s, Story) and s.metadata.get("connections")
+        ],
+        "colliders": len(graph.collisions),
+    }
+
+
 def _stats(project: projects.Project, scene: core.Scene | None = None) -> dict:
     plugin = _plugin(project.generator)
-    settings = plugin.defaults() | project.settings
+    is_bp = project.generator == "blueprint"
+    settings = project.settings if is_bp else plugin.defaults() | project.settings
     if scene is None:
         scene = plugin.generate(settings)
     return {
         "name": project.name,
-        "type": "plugin",
+        "type": "blueprint" if is_bp else "plugin",
+        **(_architecture(scene.graph) if scene.graph else {}),
         "generator": project.generator,
         "modified": project.modified,
         "settings": settings,
@@ -154,6 +173,8 @@ def forge_update_project(
     """Merge changed settings, validate and save. Reload the desktop, optionally focusing this project."""
     project = projects.get(name)
     plugin = _plugin(project.generator)
+    if project.generator == "blueprint":
+        raise ValueError("Edit architecture with forge_patch_blueprint")
     params = plugin.defaults() | project.settings | settings
     scene = plugin.generate(params)
     updated = project.update(params, scene)
@@ -168,6 +189,81 @@ def forge_delete_project(name: str) -> dict[str, Any]:
     if deleted:
         notify_desktop({"cmd": "project_deleted", "name": deleted})
     return {"name": deleted or name.strip(), "deleted": deleted is not None}
+
+
+@app.tool(annotations=READ)
+def forge_get_schema(section: str = "root") -> dict[str, Any]:
+    """Get the root, wing, facade, interior, roof, site or patch JSON Schema."""
+    from .blueprint.schema import get_schema
+
+    return get_schema(section)
+
+
+@app.resource("forge://schema/blueprint.json", mime_type="application/json")
+def blueprint_schema() -> str:
+    return json.dumps(forge_get_schema())
+
+
+def _blueprint_project(name):
+    project = projects.get(name)
+    if project.generator != "blueprint":
+        raise ValueError("Expected a blueprint project")
+    return project
+
+
+@app.resource("forge://projects/{name}/blueprint.json", mime_type="application/json")
+def project_blueprint(name: str) -> str:
+    return json.dumps(_blueprint_project(unquote(name)).settings, ensure_ascii=False)
+
+
+def _report_edit(project, scene, focus):
+    notify_desktop({"cmd": "project_updated", "name": project.name, "focus": focus})
+    report = _stats(project, scene)
+    report.pop("settings")
+    report.pop("adjacency", None)
+    return report
+
+
+@app.tool(annotations=CREATE)
+def forge_create_blueprint(
+    blueprint: dict | str, name: str | None = None, focus: bool = True
+) -> dict[str, Any]:
+    """Validate a v2 JSON object or YAML string, save it locally and show the result."""
+    generator = _plugin("blueprint")
+    doc = generator.validated(blueprint)
+    name = name or doc["name"]
+    scene = generator.generate(doc)
+    try:
+        core.save(name, "blueprint", doc, preview=scene)
+    except IntegrityError as exc:
+        raise ValueError(
+            "Choose a new project name or patch the existing blueprint"
+        ) from exc
+    return _report_edit(projects.get(name), scene, focus)
+
+
+@app.tool(annotations=CREATE)
+def forge_patch_blueprint(
+    name: str, operations: list[dict] | dict, focus: bool = True
+) -> dict[str, Any]:
+    """Atomically validate, compile and save RFC 6902 or semantic operations. See the patch schema."""
+    from .blueprint.patcher import apply_patch
+
+    project = _blueprint_project(name)
+    doc = apply_patch(project.settings, operations)
+    scene = blueprint.generator.generate(doc)
+    return _report_edit(project.update(doc, scene), scene, focus)
+
+
+@app.tool(annotations=UPDATE)
+def forge_author_plugin(key: str, source: str) -> dict[str, Any]:
+    """Validate a bespoke generator in a capped worker, install locally and hot reload."""
+    from .sandbox import author_plugin
+
+    plugin = author_plugin(key, source)
+    plugins[key] = plugin
+    issues.pop(key, None)
+    return {"key": key, "title": plugin.title, "defaults": plugin.defaults()}
 
 
 @app.tool(annotations=READ, structured_output=False)
@@ -188,6 +284,10 @@ def forge_render_views(
 
     saved = projects.get(project)
     scene = _plugin(saved.generator).generate(saved.settings)
+    if saved.generator == "blueprint" and mood is None and lighting == "day":
+        preset = saved.settings.get("realism", {}).get("mood")
+        if preset in MOODS:
+            mood = preset
     result = render_views(
         scene,
         saved.generator,
@@ -234,6 +334,8 @@ def forge_render_views(
 def workflow() -> str:
     """Design, inspect and refine a Forge project locally."""
     return """# Forge Studio authoring workflow
+
+Use forge_get_schema and forge_create_blueprint to design a new building. Refine with forge_patch_blueprint and inspect interior_sheet with show_collisions. Reserve forge_author_plugin for bespoke generators.
 
 1. Call forge_catalog for controls, palettes, ranges and moods. Use forge_list_projects to find existing work.
 2. Call create_project with a new name, generator and settings, or forge_get_project to inspect a save. Bounds use studs and Y is up. Modification times are Unix seconds.

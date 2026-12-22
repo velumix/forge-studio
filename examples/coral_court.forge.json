@@ -1,0 +1,112 @@
+{
+  "schema_version": "2.0",
+  "name": "Coral Court",
+  "style": "art_deco",
+  "site_context": "waterfront",
+  "palette": {
+    "primary": "#F6E4C9",
+    "accent": "#1D7879",
+    "secondary": "#E87C68"
+  },
+  "site": {
+    "width": 134.0,
+    "depth": 88.0,
+    "roads": [
+      "south"
+    ]
+  },
+  "buildings": [
+    {
+      "id": "hotel",
+      "wings": [
+        {
+          "id": "main",
+          "footprint": {
+            "shape": "rect",
+            "width": 66.0,
+            "depth": 48.0
+          },
+          "origin": [
+            -15.0,
+            0.0
+          ],
+          "stories": [
+            {
+              "id": "lobby",
+              "height": 16.0,
+              "enterable": true
+            },
+            {
+              "id": "suites",
+              "height": 12.0,
+              "enterable": true,
+              "repeat": 2,
+              "facade": {
+                "south": {
+                  "balcony": {
+                    "every_n_bays": 2,
+                    "depth": 3.6
+                  }
+                }
+              }
+            }
+          ],
+          "roof": {
+            "type": "stepped_crown",
+            "hvac_units": 3,
+            "tiers": 3,
+            "spire": true
+          }
+        },
+        {
+          "id": "east",
+          "footprint": {
+            "shape": "rect",
+            "width": 28.0,
+            "depth": 32.0
+          },
+          "attach": {
+            "to": "main",
+            "edge": "east",
+            "align": "front",
+            "overlap": 0.0
+          },
+          "stories": [
+            {
+              "id": "cafe",
+              "height": 16.0,
+              "enterable": true,
+              "interior": {
+                "layout": {
+                  "id": "cafe",
+                  "program": "cafe",
+                  "furnish": true
+                }
+              }
+            }
+          ],
+          "roof": {
+            "type": "flat_parapet"
+          }
+        }
+      ]
+    }
+  ],
+  "signage": [
+    {
+      "text": "CORAL COURT",
+      "position": [
+        -15.0,
+        13.6,
+        30.2
+      ],
+      "width": 19.0,
+      "height": 2.4
+    }
+  ],
+  "realism": {
+    "rooftop_greebles": "rich",
+    "street_dressing": "lively",
+    "back_alley_detail": true
+  }
+}

@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
     QWidgetAction,
 )
 
-from . import core, studio
+from . import blueprint, core, studio
 from .addons import reload_addons
 from .moods import MOODS
 from .panels import CodePane, Inspector, PartsPane, SendDialog
@@ -98,6 +98,7 @@ class Window(QMainWindow):
         )
         errors = {}
         self.plugins = core.discover(errors)
+        self.plugins["blueprint"] = blueprint.generator
         self.extensions = import_module("extensions")
         self.tools = self.extensions.discover(errors)
         if not self.plugins:
@@ -127,6 +128,7 @@ class Window(QMainWindow):
         row.addWidget(rule(True))
         self.inspector = Inspector()
         self.inspector.changed.connect(self.edit)
+        self.inspector.edit_document.connect(self.edit_blueprint)
         self.inspector.reset.connect(self.reset_values)
         row.addWidget(self.inspector)
         layout.addWidget(self.footer())
@@ -242,6 +244,9 @@ class Window(QMainWindow):
         ]:
             m.addAction(text).triggered.connect(func)
         m.addSeparator()
+        m.addAction("Import blueprint…").triggered.connect(self.import_blueprint)
+        if self.kind == "blueprint":
+            m.addAction("Export blueprint…").triggered.connect(self.export_blueprint)
         m.addAction("Reload generators and tools    Ctrl+R").triggered.connect(
             self.reload_tools
         )
@@ -250,6 +255,64 @@ class Window(QMainWindow):
         m.addAction("Quit Forge Studio    Ctrl+Q").triggered.connect(self.quit_editor)
         m.exec(self.menu_btn.mapToGlobal(self.menu_btn.rect().bottomLeft()))
         m.deleteLater()
+
+    def import_blueprint(self):
+        if not self.maybe_save():
+            return
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Import blueprint", "", "Blueprint (*.forge.json *.json *.yaml *.yml)"
+        )
+        if path:
+            try:
+                doc = blueprint.read_file(path)
+                scene = blueprint.generator.generate(doc)
+                self.remember()
+                self.apply_state(("blueprint", doc), scene)
+                self.view.home()
+                self.log(
+                    "Imported as an edit. Use Save a copy to create a separate project."
+                )
+            except Exception as exc:  # noqa: BLE001 - Preserve the active project on malformed input.
+                QMessageBox.warning(self, "Cannot open blueprint", str(exc))
+
+    def export_blueprint(self):
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Export blueprint",
+            self.name + ".forge.json",
+            "Blueprint (*.forge.json)",
+        )
+        if path:
+            try:
+                self.log("Exported " + blueprint.write_file(path, self.params).name)
+            except (ValueError, OSError) as exc:
+                QMessageBox.warning(self, "Export failed", str(exc))
+
+    def edit_blueprint(self):
+        import json
+
+        win = QDialog(self)
+        win.setWindowTitle("Edit blueprint")
+        win.resize(720, 650)
+        layout = QVBoxLayout(win)
+        source = QPlainTextEdit(json.dumps(self.params, indent=2, ensure_ascii=False))
+        layout.addWidget(source)
+        apply = btn("check", "Apply changes")
+
+        def commit():
+            try:
+                doc = blueprint.parse(source.toPlainText())
+                scene = blueprint.generator.generate(doc)
+            except Exception as exc:  # noqa: BLE001 - Keep the editor open for corrections.
+                QMessageBox.warning(win, "Check blueprint", str(exc))
+                return
+            self.remember()
+            self.apply_state(("blueprint", doc), scene)
+            win.accept()
+
+        apply.clicked.connect(commit)
+        layout.addWidget(apply)
+        win.exec()
 
     def quit_editor(self):
         if self.tray:
@@ -260,6 +323,7 @@ class Window(QMainWindow):
     def reload_tools(self):
         try:
             with reload_addons() as (plugins, extensions, tools):
+                plugins["blueprint"] = blueprint.generator
 
                 def validate(state):
                     key, params = state
@@ -534,7 +598,10 @@ class Window(QMainWindow):
         if self.pages.currentIndex() == 1:
             self.parts.model.replace(self.scene.parts)
         if self.pages.currentIndex() == 2:
-            self.code.refresh(core.luau(self.scene, self.name))
+            try:
+                self.code.refresh(core.luau(self.scene, self.name))
+            except ValueError as exc:
+                self.code.refresh("-- " + str(exc))
 
     def toggle_hulls(self, enabled):
         self.view.show_collisions = enabled
@@ -697,7 +764,12 @@ class Window(QMainWindow):
         self.saved = (kind, values)
         self.past.clear()
         self.future.clear()
-        if live and same:
+        if kind == "blueprint":
+            self.past = core.history(name)
+            self.apply_state(self.saved, scene, cost)
+            if not same:
+                self.view.home()
+        elif live and same:
             self.params = values
             self.last_edit = (None, 0)
             with QSignalBlocker(self.inspector):
@@ -759,6 +831,8 @@ class Window(QMainWindow):
         if self.name not in self.library:
             return self.name != "Untitled"
         kind, params = self.library[self.name]
+        if kind == "blueprint":
+            return (kind, params) != self.saved
         return (
             kind not in self.plugins
             or (kind, self.plugins[kind].defaults() | params) != self.saved
@@ -857,6 +931,10 @@ class Window(QMainWindow):
             self.set_light(defaults(self.kind).evening)
             self.cut_height.setValue(0)
         self.last_edit = (None, 0)
+        if self.kind == "blueprint":
+            mood = self.params.get("realism", {}).get("mood")
+            if mood in MOODS:
+                self.set_mood(mood)
         self.inspector.build(self.plugins[self.kind], self.params)
         self.generate(scene, cost)
         self.update_actions()
@@ -930,7 +1008,11 @@ class Window(QMainWindow):
 
     def copy_luau(self):
         if self.flush():
-            QApplication.clipboard().setText(core.luau(self.scene, self.name))
+            try:
+                QApplication.clipboard().setText(core.luau(self.scene, self.name))
+            except ValueError as exc:
+                QMessageBox.warning(self, "Cannot copy source", str(exc))
+                return
             self.log("Luau copied to clipboard")
 
     def export(self):
@@ -946,7 +1028,7 @@ class Window(QMainWindow):
                     core.luau(self.scene, self.name), encoding="utf-8"
                 )
                 self.log("Exported " + Path(path).name)
-            except OSError as exc:
+            except (ValueError, OSError) as exc:
                 QMessageBox.warning(self, "Export failed", str(exc))
 
     def show_connection(self, text, color):
@@ -1032,7 +1114,13 @@ class Window(QMainWindow):
         target = review.targets.currentData()
         if not target:
             return
-        source = core.luau(self.scene, self.name, tuple(w.value() for w in review.xyz))
+        try:
+            source = core.luau(
+                self.scene, self.name, tuple(w.value() for w in review.xyz)
+            )
+        except ValueError as exc:
+            QMessageBox.warning(self, "Cannot send source", str(exc))
+            return
         self.log("Sending " + self.name + " to " + target["name"])
         self.send.setText("  Sending…")
         self.run_job(StudioTask(target, source))

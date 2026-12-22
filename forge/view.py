@@ -20,6 +20,7 @@ DEFAULTS = {
     "apartment": ViewDefaults(1, (27, 7)),
     "city": ViewDefaults(2, (32, 23)),
     "park": ViewDefaults(3, (30, 21)),
+    "blueprint": ViewDefaults(4, (26, 15), 1.03),
     "meridian_corner": ViewDefaults(4, (26, 14), 1.04),
     "azura": ViewDefaults(4, (19, -5), 1.075, True),
     "drive": ViewDefaults(5, (14, 4), 1.075, True),

@@ -214,13 +214,19 @@ def render_views(
         and lighting == "day"
     ):
         moods[0] = MOODS[1]
-    columns = ceil(sqrt(len(cameras)))
+    columns = 3 if interior and len(cameras) == 3 else ceil(sqrt(len(cameras)))
     rows = (len(cameras) + columns - 1) // columns
     w = width if width is not None else (1260 if columns >= 3 else 960)
     h = (
         height
         if height is not None
-        else (max(840, rows * 256) if columns >= 3 else 640)
+        else (
+            368
+            if columns == 3 and rows == 1
+            else max(840, rows * 256)
+            if columns >= 3
+            else 640
+        )
     )
     if not all(type(v) is int and 128 <= v <= 2048 for v in (w, h)):
         raise ValueError("Width and height must be integers from 128 to 2048")

@@ -39,6 +39,7 @@ def number(lo, hi, value=0):
 
 
 class Inspector(QWidget):
+    edit_document = Signal()
     changed = Signal(str, object)
     reset = Signal()
 
@@ -66,6 +67,33 @@ class Inspector(QWidget):
         self.controls = {}
         self.swatches = {}
         content, col = box(False, (19, 20, 19, 20), 11)
+        from .blueprint import generator
+
+        if plugin is generator:
+            col.addWidget(label("BLUEPRINT   /   2.0", "category"))
+            col.addWidget(
+                label(
+                    settings.get("style", "art_deco").replace("_", " ").title(), "title"
+                )
+            )
+            edit = btn("code", "Edit blueprint")
+            edit.clicked.connect(self.edit_document.emit)
+            col.addWidget(edit)
+            for building in settings["buildings"]:
+                col.addWidget(rule())
+                col.addWidget(label(building["id"], "title"))
+                for wing in building["wings"]:
+                    col.addWidget(label(wing["id"], "category"))
+                    for story in wing["stories"]:
+                        n = story.get("repeat", 1)
+                        col.addWidget(
+                            label(
+                                f"{story.get('id') or 'Floor'}   ·   {n} × {story.get('height', 12):g} studs"
+                            )
+                        )
+            col.addStretch()
+            self.scroll.setWidget(content)
+            return
         col.addWidget(label("PARAMETERS", "category"))
         for key, c in plugin.controls.items():
             if type(c.default) is bool:

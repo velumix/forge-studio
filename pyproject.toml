@@ -3,11 +3,14 @@ name = "forge-studio"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
+    "jsonpatch>=1.33,<2",
     "mcp>=1.12,<2",
     "moderngl>=5.13.0",
     "numpy>=2,<3",
     "pillow>=11.2,<14",
+    "pydantic>=2,<3",
     "pyside6-essentials>=6.8,<7",
+    "pyyaml>=6,<7",
     "qtawesome>=1.4.2",
     "shapely>=2.1,<3",
 ]

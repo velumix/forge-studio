@@ -382,7 +382,14 @@ class Site:
         return self.parcels[name].place(footprint, **setbacks)
 
     def add_road(
-        self, side="south", *, width=24, sidewalk=8, lamps=True, crosswalks=True
+        self,
+        side="south",
+        *,
+        width=24,
+        sidewalk=8,
+        lamps=True,
+        crosswalks=True,
+        clear=None,
     ):
         if side not in EDGES or side in self.roads:
             raise ValueError("Choose an unoccupied site edge")
@@ -466,13 +473,14 @@ class Site:
         if lamps:
             for i in range(max(1, round((length - 16) / 66))):
                 for sign in (-1, 1):
-                    _lamp(
-                        row.at(
-                            sign * min(max(3, length / 2 - 10.5), 16.5 + 33 * i),
-                            1.02,
-                            -1.56,
-                        )
-                    )
+                    along = min(max(3, length / 2 - 10.5), 16.5 + 33 * i)
+                    for shift in (0, 6, -6, 10, -10):
+                        if not 2 <= along + shift <= length / 2 - 2:
+                            continue
+                        lamp = row.at(sign * (along + shift), 1.02, -1.56)
+                        if clear is None or clear(lamp.x, lamp.z, 1.5, 1.5):
+                            _lamp(lamp)
+                            break
         gaps = []
         if crosswalks and length >= 32:
             for sign in (-1, 1):
@@ -662,8 +670,12 @@ class Site:
             )
         return self
 
-    def dress(self, wing, *, palms=True, cafe=True, detail=False):
+    def dress(self, wing, *, palms=True, cafe=True, detail=False, clear=None):
         """Leave a clear central approach, with café seating off to either side."""
+
+        def free(x, z, width, depth):
+            return clear is None or clear(x, z, width, depth)
+
         x0, rear, x1, front = wing.base.bounds
         center = (x0 + x1) / 2
         curb = self.depth / 2
@@ -679,17 +691,24 @@ class Site:
                     (x1 - x0) / 2 + 9, self.width / 2 - abs(center) - 3
                 )
                 z = min(front + 4.9, curb - 5.4)
-                ring = _Kit(self.node, x, GRADE, z)
-                ring.round("Palm well", 0, 0.11, 0, 4.62, 0.22, "DAC9AD", "Concrete")
-                ring.round("Mulch", 0, 0.24, 0, 4.16, 0.08, "493428", "Ground")
-                self.add_tree(
-                    x,
-                    z,
-                    y=GRADE + 0.28,
-                    size=self.rng.uniform(0.86, 1.08),
-                    detail=detail,
-                )
-                if margin >= 12 and front - rear >= 24:
+                if free(x, z, 5, 5):
+                    ring = _Kit(self.node, x, GRADE, z)
+                    ring.round(
+                        "Palm well", 0, 0.11, 0, 4.62, 0.22, "DAC9AD", "Concrete"
+                    )
+                    ring.round("Mulch", 0, 0.24, 0, 4.16, 0.08, "493428", "Ground")
+                    self.add_tree(
+                        x,
+                        z,
+                        y=GRADE + 0.28,
+                        size=self.rng.uniform(0.86, 1.08),
+                        detail=detail,
+                    )
+                if (
+                    margin >= 12
+                    and front - rear >= 24
+                    and free(x, (front + rear) / 2, 6, 30)
+                ):
                     for i in (-1, 1):
                         _planter(
                             _Kit(self.node, x, GRADE, (front + rear) / 2 + i * 10, 90),
@@ -700,6 +719,8 @@ class Site:
             if cafe and curb - front >= 12 and x1 - x0 >= 46:
                 for factor in (0.215, 0.365) if x1 - x0 > 61 else (0.31,):
                     x = center + sign * (x1 - x0) * factor
+                    if not free(x, front + 5.53, 9, 9):
+                        continue
                     _cafe(
                         _Kit(
                             self.node, x, GRADE, front + 5.53, self.rng.uniform(-5, 5)
@@ -708,18 +729,22 @@ class Site:
                         "159396" if factor > 0.3 else "EA5943",
                     )
             if x1 - x0 >= 32:
-                _planter(
-                    _Kit(self.node, center + sign * 8.7, GRADE, front + 2.28),
-                    self.rng,
-                    5,
-                )
+                if free(center + sign * 8.7, front + 2.28, 5.2, 3):
+                    _planter(
+                        _Kit(self.node, center + sign * 8.7, GRADE, front + 2.28),
+                        self.rng,
+                        5,
+                    )
                 for offset in (5.4, 10.8):
+                    if not free(center + sign * offset, curb - 1.43, 0.75, 0.75):
+                        continue
                     _bollard(
                         _Kit(self.node, center + sign * offset, grade, curb - 1.43)
                     )
-            if x1 - x0 >= 46:
+            if x1 - x0 >= 46 and free(center + sign * 21.5, curb - 2.02, 7, 3):
                 _bench(_Kit(self.node, center + sign * 21.5, grade, curb - 2.02, 180))
-        _hydrant(_Kit(self.node, x1 + 0.35, grade, curb - 1.6, 13))
+        if free(x1 + 0.35, curb - 1.6, 2, 2):
+            _hydrant(_Kit(self.node, x1 + 0.35, grade, curb - 1.6, 13))
         self.node.box(
             "Welcome mat",
             center,

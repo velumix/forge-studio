@@ -208,7 +208,14 @@ def discover(errors: dict[str, str] | None = None) -> dict[str, Plugin]:
     found = {}
     for path in sorted((ROOT / "plugins").glob("[!_]*.py")):
         try:
-            plugin = import_module("plugins." + path.stem).plugin
+            with path.open("rb") as source:
+                isolated = source.readline(80).strip() == b"# forge:isolated-v1"
+            if isolated:
+                from .sandbox import load_plugin
+
+                plugin = load_plugin(path)
+            else:
+                plugin = import_module("plugins." + path.stem).plugin
             if not isinstance(plugin, Plugin):
                 raise TypeError("The module must define a Plugin named plugin")
         except Exception as exc:  # noqa: BLE001 - An optional plugin can fail at import for any reason.
@@ -229,7 +236,34 @@ def connect() -> sqlite3.Connection:
         "CREATE TABLE IF NOT EXISTS live_preview (id INTEGER PRIMARY KEY CHECK(id=1), "
         "name TEXT COLLATE NOCASE, settings TEXT, frame BLOB)"
     )
+    con.execute(
+        "CREATE TABLE IF NOT EXISTS blueprint_history (id INTEGER PRIMARY KEY, "
+        "name TEXT COLLATE NOCASE NOT NULL, document TEXT NOT NULL)"
+    )
     return con
+
+
+def remember_blueprint(db, name, document):
+    db.execute(
+        "INSERT INTO blueprint_history(name,document) VALUES(?,?)",
+        (name, json.dumps(document)),
+    )
+    db.execute(
+        "DELETE FROM blueprint_history WHERE name=? AND id NOT IN "
+        "(SELECT id FROM blueprint_history WHERE name=? ORDER BY id DESC LIMIT 100)",
+        (name, name),
+    )
+
+
+def history(name):
+    with closing(connect()) as db:
+        return [
+            ("blueprint", json.loads(row[0]))
+            for row in db.execute(
+                "SELECT document FROM blueprint_history WHERE name=? ORDER BY id",
+                (name,),
+            )
+        ]
 
 
 def cache_preview(db, name, kind, params, scene):
@@ -272,8 +306,25 @@ def save(
         or not name.isprintable()
     ):
         raise ValueError("Enter a name with 1–48 printable characters.")
+    if kind == "blueprint":
+        from .blueprint import parse
+
+        settings = parse(settings)
     cmd = "INSERT OR REPLACE" if replace else "INSERT"
     with closing(connect()) as db, db:
+        if replace:
+            db.execute("BEGIN IMMEDIATE")
+            old = db.execute(
+                "SELECT data FROM projects WHERE name=?", (name.strip(),)
+            ).fetchone()
+            if old:
+                oldkind, document = json.loads(old[0])
+                if oldkind == kind == "blueprint" and document != settings:
+                    remember_blueprint(db, name.strip(), document)
+                elif oldkind != kind:
+                    db.execute(
+                        "DELETE FROM blueprint_history WHERE name=?", (name.strip(),)
+                    )
         db.execute(
             cmd + " INTO projects(name,data,modified) VALUES (?,?,?)",
             (name.strip(), json.dumps([kind, settings], allow_nan=False), time()),

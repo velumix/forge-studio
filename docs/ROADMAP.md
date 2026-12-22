@@ -79,15 +79,15 @@ This roadmap breaks the transformation of **Forge Studio** into **6 clean, testa
 ## Phase 3 — Declarative Architectural Blueprint DSL & Hybrid Plugin Authoring
 **Goal:** Make creating and iterating on complex buildings effortless for any LLM via structured JSON/YAML specs — while retaining full Python SDK power for bespoke landmarks.
 
-- [ ] **Blueprint Schema & Compiler (`forge/blueprint/`)**:
+- [x] **Blueprint Schema & Compiler (`forge/blueprint/`)**:
   - Define versioned Pydantic v2 schema (`schema_version: "2.0"`) covering `site`, `palette`, `materials`, `buildings`, `wings`, `stories`, `facades`, `roofs`, `interiors` (`rooms`, `doors`, `stairs`, `furniture`), `lighting`, and `signage`.
   - Compile Blueprint JSON deterministically through `forge.arch` into `SceneGraph`.
   - Store Blueprint projects natively in SQLite (`data/projects.db`, backward-compatible schema migration) and as portable `.forge.json` files.
-- [ ] **Surgical AI Editing (`patch_blueprint`)**:
+- [x] **Surgical AI Editing (`patch_blueprint`)**:
   - Support RFC 6902 JSON Patch + high-level semantic edits (`add_wing`, `update_facade`, `add_room`, `swap_material`, `set_stories`, `adjust_palette`) with undo/redo snapshots.
-- [ ] **Hybrid Bespoke Plugin Authoring (`author_plugin` + Hot Reload)**:
+- [x] **Hybrid Bespoke Plugin Authoring (`author_plugin` + Hot Reload)**:
   - Allow AI to write/update custom `forge.arch` Python plugins with AST safety validation, isolated test execution, and live hot-reload in both the MCP server and desktop app (no restart required!).
-- [ ] **Style Preset Library**: Curated architectural style grammars (`art_deco`, `modern_glass`, `beaux_arts`, `brutalist`, `brownstone`, `industrial_loft`, `japanese_commercial`, `civic_classical`) that set cohesive proportions, moldings, roof crowns, and window rhythms automatically.
+- [x] **Style Preset Library**: Curated architectural style grammars (`art_deco`, `modern_glass`, `beaux_arts`, `brutalist`, `brownstone`, `industrial_loft`, `japanese_commercial`, `civic_classical`) that set cohesive proportions, moldings, roof crowns, and window rhythms automatically.
 - **Exit Gate:** An AI agent in Cursor/VS Code/Codex creates a complex multi-wing enterable building purely via `create_blueprint` + 2 `patch_blueprint` refinements in under 60 seconds, with live desktop preview updates.
 
 ---
