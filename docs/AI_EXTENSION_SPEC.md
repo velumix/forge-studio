@@ -112,6 +112,10 @@ Every building passes a deterministic, fast (`< 200 ms`) audit via `forge_audit_
 | `QA_MESH_BUDGET` | `ERROR` | Verifies estimated/compiled triangles per `MeshPart` `<= 18,000`, extents `<= 2,048` studs, and total `.glb` size `<= 20 MB`. | Suggests splitting chunk or enabling non-enterable upper floors. |
 | `QA_ALL_SIDES_DETAIL` | `WARNING` | Flags blank featureless rear (`-Z`) or side facades on standalone buildings (ensuring back walls aren't ignored!). | Suggests adding rear windows, service door, or pilasters. |
 | `QA_LIGHTING_COVERAGE` | `WARNING` | Checks that enterable rooms have at least 1 interior light source or daylight window so interiors aren't pitch black at night. | Suggests `"ceiling_lights": "auto_grid"`. |
+| `QA_DRAW_CALLS` | `WARNING` | Verifies estimated unique unbatched draw calls (`<= 45` hero building / `<= 120` city block) and flags repeated elements (`>= 3×`) not routed to GPU instancing. | Suggests enabling kit instancing or master trim sheet sharing. |
+| `QA_VRAM_BUDGET` | `ERROR` | Estimates total PBR texture VRAM (`<= 25 MB` building / `<= 64 MB` block, hard cap `96 MB`) and flags duplicate tint-only texture sets. | Suggests `SurfaceAppearance.AlphaMode = TintMask` or `1024px` cap. |
+| `QA_TRANSPARENCY_BATCH` | `WARNING` | Flags semi-transparent (`Transparency > 0`) glazing on non-enterable upper floors that breaks Roblox opaque batching & spikes mobile overdraw. | Suggests switching upper floors to opaque reflective `window_atlas`. |
+| `QA_SHADOW_LIGHT_BUDGET` | `ERROR` | Verifies `<= 2` (building) / `<= 6` (block) overlapping shadow-casting lights (`Shadows=true`), clamped `Range <= 32`, and `CastShadow=false` on small trim/enclosed decor. | Lists excess shadow-casting lights to set `Shadows = false`. |
 
 ---
 

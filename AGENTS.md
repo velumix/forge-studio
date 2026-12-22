@@ -4,6 +4,7 @@ Forge Studio is a Python + PySide6 + ModernGL + MCP architectural creation engin
 
 ## Architecture & Specification Docs (Read First)
 - [docs/RESEARCH.md](docs/RESEARCH.md) — Baseline `v0.1.0` audit and verified technical constraints (Roblox 20k-tri `MeshPart` ceiling, `SurfaceAppearance` PBR maps, `manifold3d`/`trimesh`/`xatlas`, headless ModernGL, multimodal MCP).
+- [docs/GAME_PERFORMANCE_SPEC.md](docs/GAME_PERFORMANCE_SPEC.md) — AAA & Roblox building performance standard (hybrid shell + GPU instancing, trim sheets, `TintMask` VRAM sharing, `SLIM`/Streaming split, `CanQuery`/`CanTouch`/`CastShadow` hygiene, Future lighting budgets).
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Target v2 system design and repository layout.
 - [docs/BLUEPRINT_DSL_SPEC.md](docs/BLUEPRINT_DSL_SPEC.md) — Blueprint DSL v2.0 schema, topology-first floorplan solver, facade bay grammar, and `forge.arch` Python SDK.
 - [docs/MESH_COMPILER_SPEC.md](docs/MESH_COMPILER_SPEC.md) — `manifold3d` CSG + `original_id` tracking, `<= 18k`-tri chunking, dual UVs/tangents, 2D wall interval collision decomposition, and `.glb`/Luau/Open Cloud export.

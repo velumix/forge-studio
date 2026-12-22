@@ -32,12 +32,19 @@ flowchart LR
     S5 --> S6["6. Package & Export\n(.glb + .luau + .rbxm + Manifest)"]
 ```
 
-### Stage 1: Semantic Bucket Partitioning
-From `forge.ir.SceneGraph`, elements are routed into **four clean tracks**:
-1. **Static Structural Solids** (walls, slabs, piers, cornices, roofs, columns, static trims, paving) -> **CSG Merged Mesh Track**.
-2. **Translucent & Foliage Geometry** (window panes, skylights, glass railings, palm fronds, canopies) -> **Separated Alpha/Glass Mesh Track** (never merged into opaque shells, preventing Roblox depth-sorting artifacts).
-3. **Interactive & Native Instances** (hinged/sliding door leaves, `PointLight`/`SpotLight`/`SurfaceLight`, `SurfaceGui`, `TrussPart`, `Beam`, `Seat`, `SpawnLocation`) -> **Discrete Native Roblox Track**.
-4. **Walkable Collision Geometry** (floors, walls with doorways/arches, stairs, ramps, railings) -> **Invisible Collision Proxy Track**.
+### Stage 1: Semantic Bucket Partitioning (Dual-Track Shell + GPU Instancing)
+From `forge.ir.SceneGraph`, elements are routed into **five clean tracks** aligned with [GAME_PERFORMANCE_SPEC.md](GAME_PERFORMANCE_SPEC.md):
+1. **Macro Structural Shells** (exterior load-bearing walls with cutouts, floor slabs, roof decks, parapets, interior partitions) -> **CSG Merged Shell Track** (`CastShadow = true` on exterior shell; maximizes Roblox native **Occlusion Culling**).
+2. **Repeating Modular Kit Elements (`count >= 3`)** (identical window casements, balconies, columns, railings, AC units, streetlamps, furniture, trees) -> **GPU-Instanced Mesh Track** (shared glTF Mesh -> identical Roblox `MeshContent` + `SurfaceAppearance` collapsing dozens/hundreds of instances into **1 draw call**, `RenderFidelity = Performance` on secondary props).
+3. **Opaque vs. Translucent Glazing Track**:
+   - *Non-enterable upper floors*: **Opaque reflective atlas glass (`Transparency = 0`)** — batches cleanly with zero alpha overdraw!
+   - *Enterable ground lobbies & walk-in rooms*: Separated **`*_Glass` MeshParts** (`CastShadow = false`, `CanQuery = false`, `CanTouch = false`), never merged into opaque masonry.
+4. **Interactive & Native Instances** (hinged/sliding door leaves, `PointLight`/`SpotLight`/`SurfaceLight`, `SurfaceGui`, `TrussPart`, `Beam`, `Seat`, `SpawnLocation`) -> **Discrete Native Roblox Track**.
+5. **Walkable Collision Geometry** (floors, walls with doorways/arches, stairs, ramps, railings) -> **Invisible Collision Proxy Track** (`CanCollide = true`, `CanQuery = true`, `CanTouch = false`, `CastShadow = false`).
+
+### Roblox Instance Property & Streaming Hierarchy Defaults (Auto-Emitted in `_Overlay.luau`)
+- **Model Split**: `<Building>_Exterior` (`ModelStreamingMode = Atomic`, `LevelOfDetail = SLIM`) + `<Building>_Interior` (`ModelStreamingMode = Nonatomic`, grouped per floor) + `Collision` (`Atomic`).
+- **Visual-Only MeshParts**: Automatically strip physics/query overhead (`CanCollide = false`, `CanQuery = false`, `CanTouch = false`) and set `CastShadow = false` on small trims (`< 1.5` studs), glass, foliage, signage, and enclosed interior decor.
 
 ### Stage 2: Watertight CSG & Hidden-Face Elimination (`manifold3d`)
 1. Every `SolidVolume` converts to a watertight `manifold3d.Manifold` primitive (`cube`, `cylinder`, `sphere`, `extrude(polygon)`, `revolve`, `wedge`, `corner_wedge`) transformed by its exact 4×4 matrix.

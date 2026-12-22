@@ -89,8 +89,13 @@ Currently, `plugins/_lettering.py` builds every letter (`AZURA`, `OASIS`, `HOTEL
 
 ### 4.2 Non-Enterable Window-Interior Atlas (`forge/textures/windows.py`)
 For upper floors of 20–60 story skyscrapers where `enterable = false`:
-- Generates a `4×4` cell tileable atlas of **varied inhabited rooms** (warm lit curtains, lowered Venetian blinds, dark office ceilings, subtle floor lamps) with matched `ColorMap` + `EmissiveMap` + `RoughnessMap`.
-- Allows a 40-story tower to render rich evening city life on **1 curtain-wall `MeshPart`** instead of thousands of recessed room boxes!
+- Generates a `4×4` cell tileable atlas of **varied inhabited rooms** (warm lit curtains, lowered Venetian blinds, dark office ceilings, subtle floor lamps) with matched `ColorMap` + `EmissiveMap` + low-roughness specular reflection (`Roughness = 0.08`, **`Transparency = 0` opaque!**).
+- Allows a 40-story tower to render rich evening city life on **1 batched opaque `MeshPart`** with **zero transparency overdraw** instead of hundreds of semi-transparent panes!
+
+### 4.3 Master Architectural Trim Sheets & Roblox `AlphaMode.TintMask` (`forge/textures/trim_sheet.py`)
+Per [GAME_PERFORMANCE_SPEC.md](GAME_PERFORMANCE_SPEC.md), VRAM is the #1 mobile crash bottleneck in Roblox cities:
+- **Horizontal Trim Sheets (`1024×1024` / `2048×2048`)**: Packs 6 seamlessly tiling horizontal architectural bands (plinth/curb, molded cornice with baked bevel normals, window mullion/sill metal, louvers/railings, decorative Art Deco/classical frieze, roof flashing/caps) into **1 shared PBR material** covering ~80% of all building trim.
+- **Roblox `SurfaceAppearance.AlphaMode = Enum.AlphaMode.TintMask` Mode**: Generates reusable neutral-grayscale base `ColorMap`s whose **Alpha channel masks tintable surfaces** (e.g., `Alpha = 255` on brick faces, `Alpha = 0` on neutral mortar joints). A 20-building city district can display 20 distinct color palettes via `SurfaceAppearance.Color` while storing **only ONE PBR texture set in GPU VRAM**!
 
 ---
 
