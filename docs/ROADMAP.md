@@ -11,6 +11,7 @@ This roadmap breaks the transformation of **Forge Studio** into **6 clean, testa
 - [docs/MESH_COMPILER_SPEC.md](MESH_COMPILER_SPEC.md) — `manifold3d` CSG, `<= 18k`-tri chunking, dual UVs/tangents, 2D wall collision decomposition & `.glb`/Open Cloud export
 - [docs/TEXTURE_ENGINE_SPEC.md](TEXTURE_ENGINE_SPEC.md) — Hybrid ModernGL GPU + CPU procedural PBR synthesizer (24 architectural materials), signage atlases & viewport PBR upgrade
 - [docs/AI_EXTENSION_SPEC.md](AI_EXTENSION_SPEC.md) — MCP v2 tool catalog with `ToolAnnotations`, headless visual contact sheets (`ImageContent`), live IPC sync, AST sandbox & R15 QA rules
+- [docs/phases/README.md](phases/README.md) — Chained, copy-pasteable implementation prompts for Phases 1–6 ([phase-1.md](phases/phase-1.md) through [phase-6.md](phases/phase-6.md))
 
 ---
 

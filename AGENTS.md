@@ -12,6 +12,7 @@ Forge Studio is a Python + PySide6 + ModernGL + MCP architectural creation engin
 - [docs/TEXTURE_ENGINE_SPEC.md](docs/TEXTURE_ENGINE_SPEC.md) — Hybrid GPU/CPU procedural PBR texture synthesizer (24 architectural materials), ORM packing, signage atlases, and ModernGL viewport PBR upgrade.
 - [docs/AI_EXTENSION_SPEC.md](docs/AI_EXTENSION_SPEC.md) — MCP v2 tool catalog with `ToolAnnotations`, headless multi-view/cutaway `ImageContent` loop, live IPC sync, AST sandbox, and R15 architectural QA rules.
 - [docs/ROADMAP.md](docs/ROADMAP.md) — 6-phase implementation roadmap and milestone exit gates.
+- [docs/phases/README.md](docs/phases/README.md) — Master phase status tracker and chained implementation prompts (`docs/phases/phase-1.md` through `phase-6.md`).
 
 ## Development & Verification Commands (Windows PowerShell)
 ```powershell
