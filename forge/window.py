@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QScrollArea,
     QSizePolicy,
+    QSlider,
     QStackedWidget,
     QVBoxLayout,
     QWidgetAction,
@@ -422,6 +423,10 @@ class Window(QMainWindow):
         self.cut_height.setSpecialValueText("Off")
         self.cut_height.setSingleStep(0.5)
         self.cut_height.valueChanged.connect(self.set_section)
+        self.cut_slider = QSlider(Qt.Horizontal)
+        self.cut_slider.setMinimumWidth(150)
+        self.cut_slider.valueChanged.connect(lambda v: self.cut_height.setValue(v / 2))
+        controls.addWidget(self.cut_slider)
         controls.addWidget(self.cut_height)
         reset = btn(text="Show full building", kind="outline")
         reset.clicked.connect(lambda: self.cut_height.setValue(0))
@@ -434,6 +439,10 @@ class Window(QMainWindow):
         self.grid.setChecked(False)
         self.grid.toggled.connect(self.toggle_grid)
         row.addWidget(self.grid)
+        self.hulls = btn("cube", tip="Highlight walkable collision geometry")
+        self.hulls.setCheckable(True)
+        self.hulls.toggled.connect(self.toggle_hulls)
+        row.addWidget(self.hulls)
         self.home_btn = btn("crosshair", tip="Reset camera  ·  F")
         self.home_btn.clicked.connect(self.view.home)
         row.addWidget(self.home_btn)
@@ -509,6 +518,7 @@ class Window(QMainWindow):
         for w in (
             self.home_btn,
             self.grid,
+            self.hulls,
             self.hint,
             self.sun,
             self.cut_btn,
@@ -525,6 +535,10 @@ class Window(QMainWindow):
             self.parts.model.replace(self.scene.parts)
         if self.pages.currentIndex() == 2:
             self.code.refresh(core.luau(self.scene, self.name))
+
+    def toggle_hulls(self, enabled):
+        self.view.show_collisions = enabled
+        self.view.set_scene(self._scene, self.kind)
 
     def toggle_grid(self, enabled):
         self.view.grid = enabled
@@ -557,6 +571,8 @@ class Window(QMainWindow):
         title = f"Section at {height:g} studs" if height > 0 else "Section height"
         self.cut_btn.setToolTip(title + "  ·  Preview only")
         self.view.set_cut_y(height)
+        with QSignalBlocker(self.cut_slider):
+            self.cut_slider.setValue(round(height * 2))
 
     def preview_image(self):
         self.choose_tab(0)
@@ -866,6 +882,10 @@ class Window(QMainWindow):
         try:
             self._scene = scene or self.plugins[self.kind].generate(self.params)
             self.view.set_scene(self._scene, self.kind)
+            with QSignalBlocker(self.cut_slider):
+                self.cut_slider.setMaximum(
+                    max(1, int(2 * self.view.center[1] + self.view.extent[1]) + 1)
+                )
         except Exception as e:  # noqa: BLE001 - Preserve undo and let users fix generator errors.
             self.total.setText("Invalid scene")
             self.log("Generation failed: " + str(e))

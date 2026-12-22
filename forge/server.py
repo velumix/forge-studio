@@ -178,6 +178,7 @@ def forge_render_views(
     | tuple[StrictFloat, StrictFloat, StrictFloat] = "exterior_sheet",
     lighting: Literal["day", "sunset", "night"] = "day",
     cut_y: StrictFloat = 0,
+    show_collisions: bool = False,
     width: Dimension | None = None,
     height: Dimension | None = None,
     mood: Literal[*MOODS] | None = None,
@@ -194,6 +195,7 @@ def forge_render_views(
         lighting=lighting,
         mood=mood,
         cut_y=cut_y,
+        show_collisions=show_collisions,
         width=width,
         height=height,
     )

@@ -110,6 +110,9 @@ def _draw(scene, kind, cameras, moods, cuts, size, columns, rows, interior):
     view = SimpleNamespace(grid=False, pan=np.zeros(2))
     lo, hi = prepare(view, scene, kind)
     hero_guide = view.guide
+    floors = (
+        [s for s in scene.graph.nodes() if hasattr(s, "slab")] if scene.graph else []
+    )
     ctx = moderngl.create_context(standalone=True, require=330)
     try:
         renderer = Renderer(ctx)
@@ -117,7 +120,20 @@ def _draw(scene, kind, cameras, moods, cuts, size, columns, rows, interior):
         for i, camera in enumerate(cameras):
             view.cut_y = cuts[i]
             view.surroundings = view.cut_y <= 0
-            _orient(view, camera, moods[i], w / (h - bar), lo, hi, hero_guide)
+            focus = [s for s in floors if s.y <= view.cut_y < s.y + s.height]
+            if focus:
+                # Frame the sliced structures, excluding distant roads and street furniture.
+                low = np.array(
+                    [(s.bounds[0], s.y, s.bounds[1]) for s in focus], dtype=float
+                )
+                high = np.array(
+                    [(s.bounds[2], view.cut_y, s.bounds[3]) for s in focus], dtype=float
+                )
+                view.center = (low.min(axis=0) + high.max(axis=0)) * 0.5
+                view.extent = high.max(axis=0) - low.min(axis=0)
+            else:
+                low, high = lo, hi
+            _orient(view, camera, moods[i], w / (h - bar), low, high, hero_guide)
             renderer.draw(view, target, w, h - bar, False)
             raw = target.read(components=3, alignment=1)
             tile = Image.frombytes("RGB", target.size, raw, "raw", "RGB", 0, -1)
@@ -161,10 +177,19 @@ def render_views(
     lighting="day",
     mood=None,
     cut_y=0,
+    show_collisions=False,
     width=None,
     height=None,
 ):
     """Render one camera or a labeled sheet. Width and height are final PNG dimensions."""
+    if hasattr(scene, "to_scene"):
+        scene = scene.to_scene()
+    if show_collisions:
+        from dataclasses import replace
+
+        from .view import collision_view
+
+        scene = replace(scene, parts=collision_view(scene))
     selected = resolve(mood, lighting)
     if type(cut_y) not in (float, int) or not isfinite(cut_y):
         raise ValueError("Cut height must be finite")
@@ -173,7 +198,9 @@ def render_views(
         levels = scene.floor_elevations or (0.0,)
         if len(levels) > 24:
             raise ValueError("Use single cutaways for scenes with over 24 levels")
-        cameras = [(20, 67, 1.0)] * len(levels)
+        cameras = [(7 if scene.graph else 20, 70 if scene.graph else 67, 1.0)] * len(
+            levels
+        )
         cuts = [round(y + (cut_y if cut_y > 0 else 6.5), 4) for y in levels]
     else:
         cameras = _views(views)

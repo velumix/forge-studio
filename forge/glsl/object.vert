@@ -23,7 +23,7 @@ void main(){
     dimensions=size;
     local=point;
     world=center+axes*(point*size);
-    n=axes*normal;
+    n=normalize(axes*(normal/size));
     surface=int(orient.w);
     topY=center.y+.5*dot(size,abs(vec3(axes[0].y,axes[1].y,axes[2].y)));
     // Reuse upright blocks' clipped top faces for a plan-view cut outline.

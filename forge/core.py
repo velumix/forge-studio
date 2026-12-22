@@ -36,12 +36,16 @@ class Part:
     shape: str = "Block"
     rotation: tuple = (0, 0, 0)
     transparency: float = 0
+    triangles: tuple = ()
 
 
 @dataclass
 class Scene:
     parts: list[Part] = field(default_factory=list)
     floor_elevations: tuple[float, ...] = ()
+    graph: object = field(default=None, compare=False, repr=False)
+    collisions: list = field(default_factory=list)
+    lights: list | None = None
 
     def box(
         self,
@@ -75,7 +79,7 @@ class Scene:
             raise ValueError("Expected a hex color and a material name")
         if len(self.parts) >= MAX_PARTS:
             raise ValueError(f"Scene exceeds {MAX_PARTS:,} parts")
-        if shape not in ("Block", "Cylinder", "Ball"):
+        if shape not in ("Block", "Cylinder", "Ball", "Wedge", "CornerWedge"):
             raise ValueError(f"Invalid shape for {name}")
         if (shape == "Cylinder" and h != d) or (shape == "Ball" and not w == h == d):
             raise ValueError(f"Unequal diameters for {name}")
@@ -312,7 +316,24 @@ def luau(scene: Scene, title: str, origin=(0, 0, 0)) -> str:
         return json.dumps(value, ensure_ascii=False)
 
     rows = []
-    for p in scene.parts:
+    physical = [
+        Part(
+            c.name,
+            c.position,
+            c.size,
+            "FFFFFF",
+            "SmoothPlastic",
+            c.shape,
+            c.rotation,
+            1,
+        )
+        for c in scene.collisions
+    ]
+    for p in [*scene.parts, *physical]:
+        if p.shape == "Mesh":
+            raise ValueError(
+                "Custom triangles require mesh export. Use the production compiler."
+            )
         rows.append(
             "    {"
             + ",".join(
@@ -357,11 +378,12 @@ local ok, err = pcall(function()
             batch = Instance.new("Folder")
             batch.Name = "Parts " .. math.ceil(i / 500)
         end
-        local part = Instance.new("Part")
+        local wedge = row[10] == "Wedge" or row[10] == "CornerWedge"
+        local part = if wedge then Instance.new(row[10] .. "Part") else Instance.new("Part")
         part.Name = row[1]
         part.Anchored = true
         if row[10] then
-            part.Shape = Enum.PartType[row[10]]
+            if not wedge then part.Shape = Enum.PartType[row[10]] end
             part.Transparency = row[14]
         end
         part.Size = Vector3.new(row[5], row[6], row[7])
@@ -388,6 +410,13 @@ local ok, err = pcall(function()
             glow.Brightness = 1.25
             glow.Shadows = false
             glow.Parent = part
+        end
+        if {str(scene.lights is not None or bool(scene.collisions)).lower()} then
+            local physical = i > {len(scene.parts)}
+            part.CanCollide = physical
+            part.CanQuery = physical
+            part.CanTouch = false
+            part.CastShadow = not physical
         end
         part.Parent = batch
         if i % 500 == 0 or i == #data then

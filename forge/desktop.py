@@ -122,6 +122,12 @@ class Session(QObject):
                     self.command.emit(payload)
                 if payload["cmd"] == "ping" or payload.get("focus"):
                     self.opened.emit()
+            if (
+                seen
+                and peer.state() == QLocalSocket.ConnectedState
+                and not peer.bytesAvailable()
+            ):
+                peer.write(b"1")
             if peer.bytesAvailable() >= MAX_LINE:
                 peer.abort()
 

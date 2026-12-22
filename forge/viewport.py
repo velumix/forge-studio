@@ -59,6 +59,7 @@ class Viewport(QOpenGLWidget):
         self.ctx = None
         self.data = None
         self.grid = False
+        self.show_collisions = False
         self.surroundings = True
         self.default = defaults("apartment").angles
         self.home_zoom = 1.0
@@ -117,6 +118,8 @@ class Viewport(QOpenGLWidget):
 
     def set_scene(self, scene, kind="apartment"):
         previous = self.default
+        if isinstance(scene, Snapshot) and self.show_collisions:
+            scene = scene.scene
         if not isinstance(scene, Snapshot):
             prepare(self, scene, kind)
         else:
@@ -124,6 +127,7 @@ class Viewport(QOpenGLWidget):
             config = defaults(kind)
             self.default, self.home_zoom = config.angles, config.zoom
             self.data = prepared["data"]
+            self.lamp_colors = prepared["lamp_colors"]
             self.center, self.extent = prepared["center"], prepared["extent"]
             self.lights, self.light_count = prepared["lights"], prepared["light_count"]
             self.guide, self.site = prepared["guide"], prepared["site"]

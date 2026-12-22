@@ -23,10 +23,10 @@ def _write_pipe(name, data):
     import _winapi as win
 
     # Qt's Windows pipe can have zero buffer space until the GUI pumps events.
-    # Submit the write now, then reap or cancel it off the caller's thread.
+    # Open synchronously for the no-listener case, then queue the write.
     pipe = win.CreateFile(
         rf"\\.\pipe\{name}",
-        win.GENERIC_WRITE,
+        win.GENERIC_WRITE | win.GENERIC_READ,
         0,
         0,
         win.OPEN_EXISTING,
@@ -35,35 +35,39 @@ def _write_pipe(name, data):
     )
 
     def finish():
+        # Windows cancels pending I/O when the submitting thread exits.
+        # Keep submission and completion together even for ephemeral MCP workers.
         try:
-            if win.WaitForSingleObject(op.event, 50) == win.WAIT_TIMEOUT:
+            op, status = win.WriteFile(pipe, data, True)
+            if (
+                status == win.ERROR_IO_PENDING
+                and win.WaitForSingleObject(op.event, 1000) == win.WAIT_TIMEOUT
+            ):
                 op.cancel()
-            op.GetOverlappedResult(True)
+            if op.GetOverlappedResult(True)[1]:
+                return
+            ack, status = win.ReadFile(pipe, 1, True)
+            if (
+                status == win.ERROR_IO_PENDING
+                and win.WaitForSingleObject(ack.event, 500) == win.WAIT_TIMEOUT
+            ):
+                ack.cancel()
+            ack.GetOverlappedResult(True)
         except OSError:
             pass  # The editor may have closed while the write was in flight.
         finally:
             win.CloseHandle(pipe)
 
     try:
-        op, status = win.WriteFile(pipe, data, True)
-    except OSError:
-        win.CloseHandle(pipe)
-        raise
-    if status != win.ERROR_IO_PENDING:
-        win.CloseHandle(pipe)
-        return status == 0
-    try:
         Thread(target=finish, daemon=False).start()
     except RuntimeError:
-        # During interpreter shutdown, even a failed submission must be reaped.
-        op.cancel()
-        finish()
+        win.CloseHandle(pipe)
         return False
     return True
 
 
 def notify_desktop(payload: dict, *, database=None) -> bool:
-    """Return whether a local update was submitted. No acknowledgement is needed."""
+    """Return whether a local update was submitted. The caller never waits for delivery."""
     try:
         data = (
             json.dumps(payload, allow_nan=False, ensure_ascii=False) + "\n"

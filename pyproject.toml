@@ -9,6 +9,7 @@ dependencies = [
     "pillow>=11.2,<14",
     "pyside6-essentials>=6.8,<7",
     "qtawesome>=1.4.2",
+    "shapely>=2.1,<3",
 ]
 
 [dependency-groups]

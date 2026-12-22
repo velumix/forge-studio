@@ -6,7 +6,7 @@ from random import Random
 import moderngl as gl
 import numpy as np
 
-from .geometry import basis, cube, cylinder, sphere, spray
+from .geometry import basis, cube, cylinder, sphere, spray, triangle_mesh, wedge
 
 GLSL = Path(__file__).parent / "glsl"
 MATERIAL = {
@@ -56,7 +56,7 @@ def pack(parts):
             groups.setdefault(("Spray", False), []).append(row)
             if p.shape == "Ball":
                 row = (*row[:3], *(v * 0.66 for v in p.size), *row[6:])
-        groups.setdefault((p.shape, p.transparency > 0), []).append(row)
+        groups.setdefault((p.triangles or p.shape, p.transparency > 0), []).append(row)
     result = {}
     for k, v in groups.items():
         data = np.array(v, dtype="f4")
@@ -224,6 +224,8 @@ class Renderer:
         self.meshes = {}
         self.geometry = {
             "Block": cube(),
+            "Wedge": wedge(),
+            "CornerWedge": wedge(True),
             "Cylinder": cylinder(),
             "Ball": sphere(),
             "Spray": spray(),
@@ -235,10 +237,24 @@ class Renderer:
 
     def prepare(self, parts, rad):
         self.parts = parts
+        for key in list(self.meshes):
+            if (
+                isinstance(key, tuple)
+                and isinstance(key[0], tuple)
+                and key not in parts
+            ):
+                old = self.meshes.pop(key)
+                for item in (old.main, old.shadow, old.geo, old.vbo):
+                    item.release()
         for key, data in parts.items():
             if key not in self.meshes:
                 self.meshes[key] = Mesh(
-                    self.ctx, self.main, self.shadow, self.geometry[key[0]]
+                    self.ctx,
+                    self.main,
+                    self.shadow,
+                    triangle_mesh(key[0])
+                    if isinstance(key[0], tuple)
+                    else self.geometry[key[0]],
                 )
             self.meshes[key].update(data)
         if "ground" not in self.meshes:
@@ -352,6 +368,7 @@ class Renderer:
         if view.dirty or self.parts is not view.data:
             self.prepare(view.data, radius)
             self.main["fixtures"].write(view.lights.tobytes())
+            self.main["lamp_colors"].write(view.lamp_colors.tobytes())
             self.main["lamp_count"].value = view.light_count
             view.dirty = False
         ctx.enable_only(gl.DEPTH_TEST | gl.CULL_FACE)

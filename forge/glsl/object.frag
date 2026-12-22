@@ -16,6 +16,7 @@ uniform bool mirrorPass;
 uniform sampler2D mirror;
 uniform vec4 fixtures[32];
 uniform int lamp_count;
+uniform vec4 lamp_colors[32];
 in vec3 world;
 in vec3 local;
 in vec3 n;
@@ -218,7 +219,7 @@ void main(){
             vec3 delta=fixtures[i].xyz-world;
             float range=fixtures[i].w;
             float falloff=max(0.,1.-length(delta)/range);
-            radiance+=albedo*vec3(1.,.58,.24)*2.9*falloff*falloff*max(0.,dot(normal,normalize(delta)));
+            radiance+=albedo*lamp_colors[i].rgb*lamp_colors[i].a*2.9*falloff*falloff*max(0.,dot(normal,normalize(delta)));
         }
     }
     vec3 reflected=reflect(-view,normal);

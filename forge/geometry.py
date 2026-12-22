@@ -37,7 +37,14 @@ def part_bounds(parts):
     )
     ball = np.array([p.shape == "Ball" for p in parts])
     half[ball] = size[ball] / 2
-    return position - half, position + half
+    low, high = position - half, position + half
+    for i, p in enumerate(parts):
+        if p.shape in ("Wedge", "CornerWedge", "Mesh"):
+            points = (mesh_for(p.shape, p.triangles)[:, :3] * size[i]) @ rot[
+                i
+            ].T + position[i]
+            low[i], high[i] = points.min(axis=0), points.max(axis=0)
+    return low, high
 
 
 def bounds(parts):
@@ -56,6 +63,36 @@ def frame_guide(lo, hi, center, default):
             j = (x * d[0] + y * d[1] + z * d[2]).argmax()
             points.append([x[j], y[j], z[j]])
     return (np.array(points) - center) @ axes.T
+
+
+def triangle_mesh(triangles):
+    points = np.asarray(triangles, dtype="f4").reshape(-1, 3, 3)
+    normals = np.cross(points[:, 1] - points[:, 0], points[:, 2] - points[:, 0])
+    normals /= np.maximum(1e-15, np.linalg.norm(normals, axis=1, keepdims=True))
+    return np.column_stack(
+        (points.reshape(-1, 3), np.repeat(normals, 3, axis=0), np.ones(len(points) * 3))
+    ).astype("f4")
+
+
+def wedge(corner=False):
+    # Both Roblox ramps have their highest point on +Z.
+    pts = (
+        np.array(
+            [[-1, -1, -1], [1, -1, -1], [1, -1, 1], [-1, -1, 1], [1, 1, 1], [-1, 1, 1]]
+        )
+        * 0.5
+    )
+    faces = [(0, 1, 2), (2, 3, 0), (1, 4, 2), (0, 4, 1), (2, 4, 3)]
+    faces += [(0, 3, 4)] if corner else [(0, 5, 4), (0, 3, 5), (3, 4, 5)]
+    return triangle_mesh(pts[np.array(faces)])
+
+
+def mesh_for(shape, triangles=()):
+    if triangles:
+        return triangle_mesh(triangles)
+    if shape == "Wedge" or shape == "CornerWedge":
+        return wedge(shape == "CornerWedge")
+    return {"Block": cube, "Cylinder": cylinder, "Ball": sphere}[shape]()
 
 
 def cube():

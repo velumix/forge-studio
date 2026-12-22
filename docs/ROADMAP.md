@@ -61,17 +61,17 @@ This roadmap breaks the transformation of **Forge Studio** into **6 clean, testa
 ## Phase 2 — Semantic Scene IR & `forge.arch` Parametric SDK
 **Goal:** Give Forge Studio a real architectural vocabulary so complex buildings (multi-wing, curved, stepped, enterable interiors, city blocks) take **tens of lines instead of 1,000+ lines of manual box math**.
 
-- [ ] **Semantic Scene Graph (`forge/ir.py`)**:
+- [x] **Semantic Scene Graph (`forge/ir.py`)**:
   - Implement hierarchical `SceneGraph` (`Site -> Building -> Wing -> Story -> Room / Opening / Trim / Prop / Light / Signage / Collision`).
   - Add full Roblox primitive support: `Block`, `Wedge`, `CornerWedge`, `Cylinder`, `Ball`, `Truss`, `Beam`, `SurfaceGui`, `PointLight`/`SpotLight`/`SurfaceLight`, plus `ExtrudedPolygon` & `SweptProfile`.
   - Keep a clean `LegacySceneAdapter` so existing `plugins/*.py` work untouched.
-- [ ] **`forge.arch` SDK (`forge/arch/`)**:
+- [x] **`forge.arch` SDK (`forge/arch/`)**:
   - `footprint.py`: Rect, L/U/H/courtyard wings, chamfered/curved corners, setbacks, 2D polygon offsets.
   - `walls.py`: Hollow exterior & interior walls with **real registered openings** (windows, doors, arches, storefronts, balconies, curtain walls, pilasters, cornices).
   - `roofs.py`: Parapet, gable, hip, mansard, stepped Art Deco crown, dome, skylight, rooftop mechanical penthouses.
   - `interior.py`: Floorplan room layout, framed doorways (with optional hinged door leaf specs), R15-compliant staircases (straight, L-turn, U-turn, grand split, spiral), elevator shafts, railings, and starter modular furniture kits.
   - `site.py`: Multi-building city block grid, roads, crosswalks, curbs, plazas, terrain pads, trees/palms, lamps, benches, and signage frames.
-- [ ] **Viewport Upgrade**: Support `Wedge`/`CornerWedge`/custom triangle meshes, arbitrary light lists (not hardcoded names), and interactive UI toggles for **Floor Cutaway Slider** and **Collision Overlay**.
+- [x] **Viewport Upgrade**: Support `Wedge`/`CornerWedge`/custom triangle meshes, arbitrary light lists (not hardcoded names), and interactive UI toggles for **Floor Cutaway Slider** and **Collision Overlay**.
 - **Exit Gate:** Build a showcase **enterable 4-story corner building** with lobby, stairs, upper rooms, balconies, and roof crown in `<120 lines` of `forge.arch` code — verified visually from all 4 sides + interior cutaway renders.
 
 ---

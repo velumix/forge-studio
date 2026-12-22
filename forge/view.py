@@ -20,6 +20,7 @@ DEFAULTS = {
     "apartment": ViewDefaults(1, (27, 7)),
     "city": ViewDefaults(2, (32, 23)),
     "park": ViewDefaults(3, (30, 21)),
+    "meridian_corner": ViewDefaults(4, (26, 14), 1.04),
     "azura": ViewDefaults(4, (19, -5), 1.075, True),
     "drive": ViewDefaults(5, (14, 4), 1.075, True),
 }
@@ -33,15 +34,32 @@ def is_light(part):
     return part.material == "Neon" and part.name in ("Diffuser", "Lamp", "Canopy light")
 
 
+def collision_view(scene):
+    # Treads sit above the continuous physical ramp. Reveal the walking plane.
+    parts = [p for p in scene.parts if p.name not in ("Nosing", "Tread")]
+    return parts + [c.preview() for c in scene.collisions]
+
+
 def prepare(view, scene, kind):
     """Install the renderer inputs shared by an offscreen camera and a Qt viewport."""
     config = defaults(kind)
-    view.data = pack(scene.parts)
+    parts = scene.parts
+    if getattr(view, "show_collisions", False):
+        parts = collision_view(scene)
+    view.data = pack(parts)
     lamps = [
         (*p.position, 15 if p.name == "Diffuser" else 8)
         for p in scene.parts
         if is_light(p)
     ]
+    view.lamp_colors = np.tile(np.array([1, 0.58, 0.24, 1], dtype="f4"), (32, 1))
+    if scene.lights is not None:
+        lamps = [(*p.position, p.range) for p in scene.lights]
+        for i, light in enumerate(scene.lights[:32]):
+            view.lamp_colors[i] = [
+                *(c / 255 for c in bytes.fromhex(light.color)),
+                light.brightness,
+            ]
     view.lights = np.zeros((32, 4), dtype="f4")
     view.light_count = min(len(lamps), 32)
     if lamps:

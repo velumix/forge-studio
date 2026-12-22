@@ -30,6 +30,8 @@ def telemetry(scene: core.Scene, generator: str) -> dict:
     candidates = sum(reusable)
     unbatched = sum(groups.values()) - candidates + translucent
     # The performance spec has separate building and city block targets.
+    if scene.lights is not None:
+        lights = len(scene.lights)
     glass_target, light_target = (24, 40) if generator in ("city", "drive") else (8, 16)
     warnings = []
     if len(scene.parts) >= core.MAX_PARTS:
@@ -59,7 +61,7 @@ def telemetry(scene: core.Scene, generator: str) -> dict:
         "semi_transparent_parts": translucent,
         "semi_transparent_glass": glass,
         "light_count": lights,
-        "shadow_casting_lights": 0,
+        "shadow_casting_lights": sum(l.shadows for l in (scene.lights or [])),
         "instancing_groups": len(reusable),
         "instancing_candidates": candidates,
         "unbatched_parts": unbatched,
