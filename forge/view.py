@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .core import is_light
 from .geometry import frame_guide, part_bounds
 from .renderer import frame, pack
 
@@ -29,10 +30,6 @@ DEFAULTS = {
 
 def defaults(kind):
     return DEFAULTS.get(kind, ViewDefaults())
-
-
-def is_light(part):
-    return part.material == "Neon" and part.name in ("Diffuser", "Lamp", "Canopy light")
 
 
 def collision_view(scene):

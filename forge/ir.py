@@ -429,8 +429,25 @@ class SceneGraph(Node):
                     p.rotation,
                     p.transparency,
                     triangles=p.triangles,
+                    collide=not scene.collisions
+                    and not p.triangles
+                    and p.material not in ("LeafyGrass", "Neon")
+                    and p.name not in ("Jet", "Spray", "Cascade"),
                 )
             )
+        graph.site.elements.extend(scene.collisions)
+        if scene.lights is not None:
+            graph.site.elements.extend(scene.lights)
+        else:
+            for part in scene.parts:
+                if core.is_light(part):
+                    graph.site.light(
+                        part.name,
+                        part.position,
+                        part.color,
+                        15 if part.name == "Diffuser" else 8,
+                        1.25,
+                    )
         return graph
 
     def volumes(self):

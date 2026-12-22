@@ -39,6 +39,11 @@ class Part:
     triangles: tuple = ()
 
 
+def is_light(part):
+    """Compatibility for generators predating semantic light descriptors."""
+    return part.material == "Neon" and part.name in ("Diffuser", "Lamp", "Canopy light")
+
+
 @dataclass
 class Scene:
     parts: list[Part] = field(default_factory=list)

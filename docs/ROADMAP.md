@@ -95,18 +95,18 @@ This roadmap breaks the transformation of **Forge Studio** into **6 clean, testa
 ## Phase 4 — Production Mesh Compiler & Walkable Collision Engine
 **Goal:** Eliminate the "one billion parts" problem — compile complex buildings into sleek, game-ready, low-draw-call Roblox `MeshPart` hierarchies with butter-smooth walkable collisions.
 
-- [ ] **Add Compiler Dependencies to `pyproject.toml`**: `manifold3d`, `trimesh`, `xatlas`, `pygltflib`, `Pillow`, `pydantic`.
-- [ ] **Watertight CSG & Hidden-Face Culling (`forge/compiler/csg.py`)**:
+- [x] **Add Compiler Dependencies to `pyproject.toml`**: `manifold3d`, `trimesh`, `xatlas`, `pygltflib`, `Pillow`, `pydantic`.
+- [x] **Watertight CSG & Hidden-Face Culling (`forge/compiler/csg.py`)**:
   - Convert semantic structural groups into `manifold3d` solids, subtract all `BooleanCutout` volumes (doors/windows/stairwells), and boolean-union touching co-material parts so all hidden interior overlaps disappear.
-- [ ] **Semantic `<= 18,000`-Tri Auto-Chunker (`forge/compiler/chunker.py`)**:
+- [x] **Semantic `<= 18,000`-Tri Auto-Chunker (`forge/compiler/chunker.py`)**:
   - Partition compiled geometry cleanly by semantic role (`Exterior_Shell`, `Trim`, `Glass`, `Floor01_Interior`, `Roof`, `Site`) and auto-split any chunk exceeding `18,000` triangles or `2,048` stud bounds.
   - Compute crisp dihedral-angle split normals (`38°` hard-surface architectural crease).
-- [ ] **Dual UV Engine (`forge/compiler/uv.py`)**:
+- [x] **Dual UV Engine (`forge/compiler/uv.py`)**:
   - World-space stud-calibrated box/triplanar UVs for tiling architectural materials (perfect brick/plaster alignment across corners).
   - `xatlas` UV unwrapping + gutter-padded atlas packing for bespoke hero meshes, curved crowns, and signage.
-- [ ] **Hybrid Walkable Collision Generator (`forge/compiler/collision.py`)**:
+- [x] **Hybrid Walkable Collision Generator (`forge/compiler/collision.py`)**:
   - Emit minimal invisible primitive `Part`/`Wedge` colliders for floors, walls-around-openings, ramps, and stairs; set visual `MeshPart`s to `CanCollide = false` (`CollisionFidelity = Box`).
-- [ ] **Production Exporters (`forge/compiler/export.py`)**:
+- [x] **Production Exporters (`forge/compiler/export.py`)**:
   - **`.glb` Exporter** (binary glTF 2.0 with clean node hierarchy, UVs, normals, and embedded PBR textures — ready for Roblox Studio 3D Importer).
   - **Hybrid `.luau` / `.rbxm` Manifest** for placing invisible collision hulls, interactive doors (`HingeConstraint` + `ProximityPrompt`), `PointLight`/`SpotLight`/`SurfaceLight`, `SurfaceGui`, `TrussPart`, `Beam`, and `Seat`s in exact alignment with the imported mesh!
 - **Exit Gate:** Compile a 6,000-primitive enterable landmark down to **<= 30 `MeshPart`s** (every chunk strictly `< 18,000` tris, watertight, zero hidden internal faces), verify walkable R15 collision hulls, and import cleanly into Roblox Studio via `.glb`.

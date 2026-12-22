@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from time import time
 
 from . import core
-from .view import is_light
+from .core import is_light
 
 
 def telemetry(scene: core.Scene, generator: str) -> dict:

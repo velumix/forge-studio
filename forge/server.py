@@ -22,6 +22,7 @@ app = FastMCP("Forge Studio")
 issues: dict[str, str] = {}
 plugins = core.discover(issues)
 RENDER_DIR = core.ROOT / "artifacts" / "renders"
+EXPORT_DIR = core.ROOT / "artifacts" / "exports"
 Dimension = Annotated[int, Field(ge=128, le=2048, strict=True)]
 
 READ = ToolAnnotations(
@@ -264,6 +265,18 @@ def forge_author_plugin(key: str, source: str) -> dict[str, Any]:
     plugins[key] = plugin
     issues.pop(key, None)
     return {"key": key, "title": plugin.title, "defaults": plugin.defaults()}
+
+
+@app.tool(annotations=UPDATE)
+def forge_compile_and_export(project: str) -> dict[str, Any]:
+    """Compile local meter-unit GLB meshes, a Luau interaction overlay and a budget manifest."""
+    from .compiler.export import compile_asset
+
+    saved = projects.get(project)
+    scene = _plugin(saved.generator).generate(saved.settings)
+    slug = re.sub(r"[^a-z0-9]+", "_", saved.name.lower()).strip("_") or "asset"
+    slug += "_" + sha256(saved.name.encode()).hexdigest()[:8]
+    return compile_asset(scene, saved.name, EXPORT_DIR / slug)
 
 
 @app.tool(annotations=READ, structured_output=False)
