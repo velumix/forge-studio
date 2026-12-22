@@ -6,7 +6,7 @@ import numpy as np
 
 from .core import is_light
 from .geometry import frame_guide, part_bounds
-from .renderer import frame, pack
+from .renderer import frame, material_key, pack
 
 
 @dataclass(frozen=True)
@@ -38,13 +38,55 @@ def collision_view(scene):
     return parts + [c.preview() for c in scene.collisions]
 
 
+def pack_preview(parts, textured, signs):
+    if not textured:
+        return pack(parts), ()
+    from .textures import resolve
+
+    names = {material_key(p) for p in parts if p.transparency < 1}
+    resolved = {}
+    for name in sorted(names):
+        if name in ("windows", "decals"):
+            resolved[name] = name
+        elif key := resolve(name):
+            resolved[name] = key
+    # The shader supports the complete catalog plus additional sign boards.
+    # Keep the tube fallback on any signs that exceed the layer budget.
+    remaining = 64 - len(set(resolved.values()))
+    for name in sorted(names.intersection(signs))[:remaining]:
+        resolved[name] = name
+    ids = tuple(sorted(set(resolved.values())))
+    layers = {name: ids.index(key) + 1 for name, key in resolved.items()}
+    return pack(parts, layers), ids
+
+
 def prepare(view, scene, kind):
     """Install the renderer inputs shared by an offscreen camera and a Qt viewport."""
     config = defaults(kind)
     parts = scene.parts
     if getattr(view, "show_collisions", False):
         parts = collision_view(scene)
-    view.data = pack(parts)
+    # Keep raw plugins on the fast path. Graphs use the same material aliases
+    # as the mesh compiler, with one texture layer shared across palette tints.
+    graph = scene.graph
+    view.realism = graph.metadata.get("realism", {}) if graph else {}
+    view.material_seed = graph.seed if graph else 42
+    view.signs = {}
+    if graph:
+        from .ir import InteractiveInstance
+
+        for sign in graph.walk():
+            if isinstance(sign, InteractiveInstance) and sign.kind == "SurfaceGui":
+                props = sign.properties
+                if name := props.get("texture"):
+                    view.signs[name] = (
+                        props["text"],
+                        sign.size[0] / sign.size[1],
+                        props.get("neon", True),
+                    )
+    view.data, view.material_ids = pack_preview(
+        parts, graph or any(p.material_id for p in parts), view.signs
+    )
     lamps = [
         (*p.position, 15 if p.name == "Diffuser" else 8)
         for p in scene.parts

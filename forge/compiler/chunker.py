@@ -37,6 +37,7 @@ def _record(node, building="", wing="", story=-1):
         if (
             isinstance(e, SolidVolume)
             and e.transparency < 1
+            and not e.preview_only
             and e.name not in ("Open leaf", "Lift gate")
         ):
             yield e, (building, wing, story)
@@ -151,6 +152,8 @@ def build_chunks(graph, *, instance_budget=3):
     records = list(_record(graph))
     locations = {id(v): loc for v, loc in records}
     volumes = [v for v, _ in records]
+    if graph.site.metadata.get("signs"):
+        instance_budget = max(1, instance_budget - 1)
     static, shared = instancing.partition(volumes, instance_budget)
     buckets = defaultdict(lambda: defaultdict(list))
     legacy = "levels" in graph.metadata

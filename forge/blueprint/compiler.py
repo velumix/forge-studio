@@ -596,6 +596,26 @@ def compile_blueprint(bp: Blueprint | dict) -> SceneGraph:
     site = _site(graph, bp.site)
     buildings = {spec.id: _building(graph, site, bp, spec) for spec in bp.buildings}
     _dressing(site, bp, buildings)
+    if bp.realism.decals:
+        for side, width in site.roads.items():
+            from ..arch.site import _Kit
+
+            span = site.width if side in ("north", "south") else site.depth
+            street = _Kit(graph.site, 0, 0, 0, EDGES[side])
+            for i in range(4):
+                street.box(
+                    "Road detail",
+                    (i - 1.5) * 4,
+                    0.5,
+                    width * 0.25 + span / 2,
+                    2.8,
+                    0.05,
+                    2.8,
+                    "444447",
+                    "Asphalt",
+                    role="decal",
+                    material_id="decals",
+                )
     for sign in bp.signage:
         _sign(site, buildings, sign)
     return graph

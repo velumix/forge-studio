@@ -153,6 +153,7 @@ class SolidVolume:
     can_touch: bool = False
     can_query: bool = False
     can_collide: bool = False
+    preview_only: bool = False
 
     def __post_init__(self):
         if any(not isfinite(x) or x <= 0 or x > 2048 for x in self.size):
@@ -211,6 +212,8 @@ class SolidVolume:
             self.rotation,
             self.transparency,
             self.triangles,
+            self.material_id if self.material_id != self.material else "",
+            self.preview_only,
         )
 
 
@@ -429,6 +432,7 @@ class SceneGraph(Node):
                     p.rotation,
                     p.transparency,
                     triangles=p.triangles,
+                    material_id=p.material_id,
                     collide=not scene.collisions
                     and not p.triangles
                     and p.material not in ("LeafyGrass", "Neon")

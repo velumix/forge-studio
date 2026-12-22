@@ -11,7 +11,7 @@ from .geometry import basis
 from .moods import MOODS, resolve
 from .preview_cache import Snapshot
 from .renderer import Renderer, frame
-from .view import defaults, prepare, street_pitch
+from .view import collision_view, defaults, pack_preview, prepare, street_pitch
 
 
 class Axes(QWidget):
@@ -118,15 +118,21 @@ class Viewport(QOpenGLWidget):
 
     def set_scene(self, scene, kind="apartment"):
         previous = self.default
-        if isinstance(scene, Snapshot) and self.show_collisions:
-            scene = scene.scene
         if not isinstance(scene, Snapshot):
             prepare(self, scene, kind)
         else:
             prepared = scene.view
             config = defaults(kind)
             self.default, self.home_zoom = config.angles, config.zoom
+            self.material_ids = prepared["material_ids"]
+            self.material_seed = prepared["material_seed"]
+            self.realism = prepared["realism"]
+            self.signs = prepared["signs"]
             self.data = prepared["data"]
+            if self.show_collisions:
+                self.data, self.material_ids = pack_preview(
+                    collision_view(scene.scene), bool(self.material_ids), self.signs
+                )
             self.lamp_colors = prepared["lamp_colors"]
             self.center, self.extent = prepared["center"], prepared["extent"]
             self.lights, self.light_count = prepared["lights"], prepared["light_count"]

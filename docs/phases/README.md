@@ -11,7 +11,7 @@ This folder contains the self-contained, execution-ready implementation prompts 
 | **Phase 2** | Semantic Scene IR, `forge.arch` Parametric SDK & GTA Architectural Depth | ✅ Done | [BLUEPRINT_DSL_SPEC.md](../BLUEPRINT_DSL_SPEC.md), [BUILDING_PHILOSOPHY.md](../BUILDING_PHILOSOPHY.md), [GTA_REALISM_SPEC.md](../GTA_REALISM_SPEC.md), [GAME_PERFORMANCE_SPEC.md](../GAME_PERFORMANCE_SPEC.md) | [phase-2.md](phase-2.md) |
 | **Phase 3** | Declarative Blueprint DSL v2.0, Surgical Patching & Hybrid Plugin Authoring | ✅ Done | [BLUEPRINT_DSL_SPEC.md](../BLUEPRINT_DSL_SPEC.md), [AI_EXTENSION_SPEC.md](../AI_EXTENSION_SPEC.md) | [phase-3.md](phase-3.md) |
 | **Phase 4** | Production Mesh Compiler, GPU Instancing, Walkable Collisions & SLIM Export | ✅ Done | [MESH_COMPILER_SPEC.md](../MESH_COMPILER_SPEC.md), [GAME_PERFORMANCE_SPEC.md](../GAME_PERFORMANCE_SPEC.md) | [phase-4.md](phase-4.md) |
-| **Phase 5** | In-App Procedural PBR Texture Engine, Trim Sheets, `TintMask` & Viewport PBR | ⏳ Pending | [TEXTURE_ENGINE_SPEC.md](../TEXTURE_ENGINE_SPEC.md), [GTA_REALISM_SPEC.md](../GTA_REALISM_SPEC.md), [GAME_PERFORMANCE_SPEC.md](../GAME_PERFORMANCE_SPEC.md) | [phase-5.md](phase-5.md) |
+| **Phase 5** | In-App Procedural PBR Texture Engine, Trim Sheets, `TintMask` & Viewport PBR | ✅ Done | [TEXTURE_ENGINE_SPEC.md](../TEXTURE_ENGINE_SPEC.md), [GTA_REALISM_SPEC.md](../GTA_REALISM_SPEC.md), [GAME_PERFORMANCE_SPEC.md](../GAME_PERFORMANCE_SPEC.md) | [phase-5.md](phase-5.md) |
 | **Phase 6** | Automated R15/Perf QA, City-Scale Composition, Lighting Presets & Installer | ⏳ Pending | [AI_EXTENSION_SPEC.md](../AI_EXTENSION_SPEC.md), [GAME_PERFORMANCE_SPEC.md](../GAME_PERFORMANCE_SPEC.md), [GTA_REALISM_SPEC.md](../GTA_REALISM_SPEC.md) | [phase-6.md](phase-6.md) |
 
 ## How to Use

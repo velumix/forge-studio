@@ -14,6 +14,8 @@ out vec3 local;
 out vec3 n;
 out vec4 color;
 flat out int surface;
+flat out int materialLayer;
+flat out int atlasCell;
 flat out vec3 dimensions;
 flat out float topY;
 void main(){
@@ -24,7 +26,9 @@ void main(){
     local=point;
     world=center+axes*(point*size);
     n=normalize(axes*(normal/size));
-    surface=int(orient.w);
+    surface=int(orient.w)&31;
+    materialLayer=((int(orient.w)>>5)&127)-1;
+    atlasCell=int(orient.w)>>12;
     topY=center.y+.5*dot(size,abs(vec3(axes[0].y,axes[1].y,axes[2].y)));
     // Reuse upright blocks' clipped top faces for a plan-view cut outline.
     // The side faces retain their original texture and lighting coordinates.

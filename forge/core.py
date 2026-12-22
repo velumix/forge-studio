@@ -37,6 +37,8 @@ class Part:
     rotation: tuple = (0, 0, 0)
     transparency: float = 0
     triangles: tuple = ()
+    material_id: str = ""
+    preview_only: bool = False
 
 
 def is_light(part):

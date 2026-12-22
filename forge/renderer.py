@@ -28,12 +28,27 @@ MATERIAL = {
 }
 
 
-def pack(parts):
+def material_key(p):
+    if p.name == "Recessed glazing" and p.material == "Glass" and not p.transparency:
+        return "windows"
+    return p.material_id or p.material
+
+
+def pack(parts, layers=None):
     colors = {}
     groups = {}
+    cells = {"windows": 0, "decals": 0}
     for p in parts:
         if p.transparency == 1:
             continue
+        key = material_key(p) if layers else ""
+        layer = layers.get(key, 0) if layers else 0
+        if p.preview_only and layer and key.startswith("signage_"):
+            continue
+        cell = 0
+        if key in cells:
+            cell = cells[key]
+            cells[key] = (cell + 1) % (16 if key == "windows" else 4)
         if p.color not in colors:
             colors[p.color] = tuple(v / 255 for v in bytes.fromhex(p.color))
         mat = MATERIAL.get(p.material, 14)
@@ -50,13 +65,17 @@ def pack(parts):
             *colors[p.color],
             1 - p.transparency,
             *p.rotation,
-            mat,
+            # Five surface, seven layer and four atlas-cell bits preserve
+            # the 56-byte instance format. Layer zero uses legacy shading.
+            mat + 32 * layer + 4096 * cell,
         )
         if mat == 9:
             groups.setdefault(("Spray", False), []).append(row)
             if p.shape == "Ball":
                 row = (*row[:3], *(v * 0.66 for v in p.size), *row[6:])
-        groups.setdefault((p.triangles or p.shape, p.transparency > 0), []).append(row)
+        groups.setdefault(
+            (p.triangles or p.shape, p.transparency > 0 or key == "decals"), []
+        ).append(row)
     result = {}
     for k, v in groups.items():
         data = np.array(v, dtype="f4")
@@ -178,6 +197,94 @@ class Mesh:
         self.vbo.write(rows.tobytes())
 
 
+class MaterialLayers:
+    """Resident PBR maps owned by one context. Camera moves only rebind them."""
+
+    names = ("albedo_array", "normal_array", "orm_array", "emissive_array")
+
+    def __init__(self, ctx, program):
+        self.ctx = ctx
+        self.program = program
+        self.key = None
+        self.arrays = []
+        for unit, name in enumerate(self.names, start=4):
+            program[name].value = unit
+
+    def use(self, ids, seed, weathering, wetness, signs):
+        key = (ids, seed, weathering, wetness, signs)
+        if self.key != key:
+            self.key = None
+            for tex in self.arrays:
+                tex.release()
+            self.arrays = []
+            if ids:
+                self._upload(ids, seed, weathering, wetness, signs)
+            self.key = key
+        for unit, tex in enumerate(self.arrays, start=4):
+            tex.use(unit)
+
+    def _upload(self, ids, seed, weathering, wetness, signs):
+        from PIL import Image
+
+        from .textures import decals, signage, windows
+        from .textures.materials import bake, tile_studs
+
+        size = 512
+        settings = np.zeros((64, 4), dtype="f4")
+        if len(ids) > len(settings):
+            raise ValueError("Too many unique viewport materials")
+        for channels in (4, 3, 3, 3):
+            self.arrays.append(self.ctx.texture_array((size, size, len(ids)), channels))
+        for i, name in enumerate(ids):
+            paving = name in (
+                "asphalt_road",
+                "limestone_paver",
+                "cast_concrete",
+                "standing_seam_metal",
+            )
+            tinted = False
+            if name in signs:
+                text, aspect, neon = signs[name]
+                maps = signage.bake(text, size, aspect=aspect, neon=neon)
+                mode = 4
+            elif name == "decals":
+                maps = decals.bake(size)
+                mode = 3
+            elif name == "windows":
+                maps = windows.bake(size)
+                mode = 2
+            else:
+                mode = int(name == "dichroic_glass")
+                tinted = "glass" not in name and not name.startswith("pool_water")
+                maps = bake(
+                    name,
+                    resolution=size,
+                    seed=seed,
+                    weathering=weathering,
+                    wetness=wetness if paving else 0,
+                    tint_mask=tinted,
+                    ctx=self.ctx,
+                )
+            settings[i] = tile_studs(name), tinted, paving, mode
+            color = (
+                maps.color if maps.color.mode == "RGBA" else maps.color.convert("RGBA")
+            )
+            for tex, image in zip(
+                self.arrays, (color, maps.normal, maps.orm, maps.emissive), strict=True
+            ):
+                # Images have top-left origin. The compiler maps +V to world +Y.
+                tex.write(
+                    image.transpose(Image.Transpose.FLIP_TOP_BOTTOM).tobytes(),
+                    (0, 0, i, size, size, 1),
+                )
+        self.program["material_info"].write(settings.tobytes())
+        for tex in self.arrays:
+            tex.build_mipmaps()
+            tex.filter = (gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR)
+            if self.ctx.max_anisotropy > 1:
+                tex.anisotropy = min(8, self.ctx.max_anisotropy)
+
+
 class Renderer:
     def __init__(self, ctx):
         self.ctx = ctx
@@ -185,6 +292,7 @@ class Renderer:
         self.main = ctx.program(
             vertex_shader=vertex, fragment_shader=(GLSL / "object.frag").read_text()
         )
+        self.materials = MaterialLayers(ctx, self.main)
         self.shadow = ctx.program(
             vertex_shader=vertex,
             fragment_shader="""#version 330
@@ -371,9 +479,20 @@ class Renderer:
             self.main["lamp_colors"].write(view.lamp_colors.tobytes())
             self.main["lamp_count"].value = view.light_count
             view.dirty = False
-        ctx.enable_only(gl.DEPTH_TEST | gl.CULL_FACE)
         night = getattr(view, "night", False)
         evening = night or view.evening
+        wetness = getattr(view, "wetness", None)
+        weathering = getattr(view, "weathering", None)
+        if wetness is None:
+            wetness = view.realism.get("wetness", 0.65 if night else 0.0)
+        if weathering is None:
+            weathering = view.realism.get("weathering", 0.35)
+        self.materials.use(
+            view.material_ids, view.material_seed, weathering, wetness, view.signs
+        )
+        self.main["wetness"].value = wetness
+        self.main["weathering"].value = weathering
+        ctx.enable_only(gl.DEPTH_TEST | gl.CULL_FACE)
         cut_y = max(0.0, float(getattr(view, "cut_y", 0.0) or 0.0))
         shadows = self.light(view.center, radius, evening, night, cut_y, fast)
         self.main["eye"].value = tuple(eye)
@@ -388,7 +507,7 @@ class Renderer:
         self.main["viewport"].value = (w, h)
         self.main["mirrorPass"].value = False
         coast = view.site[2] >= 4
-        if night or (coast and evening):
+        if wetness > 0 or (coast and evening):
             self.reflected.use()
             self.reflected.clear(0, 0, 0, depth=1)
             self.grain.use(2)

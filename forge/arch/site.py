@@ -618,7 +618,20 @@ class Site:
             raise ValueError("Unknown sign frame")
         sign = _Kit(self.node, x, y, z, yaw)
         depth = 4 if kind == "marquee" else 0.6
-        sign.box("Sign cabinet", 0, 0, -depth / 2, width, height, depth, TEAL)
+        index = self.node.metadata.get("signs", 0)
+        self.node.metadata["signs"] = index + 1
+        material = f"signage_{index}"
+        sign.box(
+            "Sign cabinet",
+            0,
+            0,
+            -depth / 2,
+            width,
+            height,
+            depth,
+            TEAL,
+            material_id=material,
+        )
         for s in (-1, 1):
             sign.box(
                 "Brass molding", 0, s * height / 2, 0, width + 0.18, 0.13, 0.19, BRASS
@@ -643,6 +656,7 @@ class Site:
             (x, y, z),
             (width, height, 0.1),
             text=text,
+            texture=material,
             yaw=yaw,
             neon=neon,
         )
@@ -657,6 +671,7 @@ class Site:
             and scale >= 0.5
             and set(text.upper()) <= set("ABCDEFGHIJKLMNOPQRSTUVWXYZ ")
         ):
+            first = len(self.node.elements)
             tubes(
                 sign,
                 text,
@@ -668,6 +683,9 @@ class Site:
                 vertical=vertical,
                 depth=min(0.22, 0.13 * scale),
             )
+            for part in self.node.elements[first:]:
+                part.preview_only = True
+                part.material_id = material
         return self
 
     def dress(self, wing, *, palms=True, cafe=True, detail=False, clear=None):

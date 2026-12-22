@@ -100,14 +100,28 @@ def _orient(view, camera, mood, aspect, lo, hi, hero_guide):
             view.guide = frame_guide(lo, hi, view.center, (view.yaw, view.pitch))
 
 
-def _draw(scene, kind, cameras, moods, cuts, size, columns, rows, interior):
+def _draw(
+    scene,
+    kind,
+    cameras,
+    moods,
+    cuts,
+    size,
+    columns,
+    rows,
+    interior,
+    wetness,
+    weathering,
+):
     width, height = size
     w, h = width // columns, height // rows
     bar = min(28, h // 5) if len(cameras) > 1 or interior else 0
     sheet = Image.new("RGB", size, "#141a23")
     draw = ImageDraw.Draw(sheet)
     font = ImageFont.load_default(size=max(8, min(14, bar // 2, w // 22)))
-    view = SimpleNamespace(grid=False, pan=np.zeros(2))
+    view = SimpleNamespace(
+        grid=False, pan=np.zeros(2), wetness=wetness, weathering=weathering
+    )
     lo, hi = prepare(view, scene, kind)
     hero_guide = view.guide
     floors = (
@@ -178,6 +192,8 @@ def render_views(
     mood=None,
     cut_y=0,
     show_collisions=False,
+    wetness=None,
+    weathering=None,
     width=None,
     height=None,
 ):
@@ -193,6 +209,21 @@ def render_views(
     selected = resolve(mood, lighting)
     if type(cut_y) not in (float, int) or not isfinite(cut_y):
         raise ValueError("Cut height must be finite")
+    for parameter in (wetness, weathering):
+        if parameter is not None and not 0 <= parameter <= 1:
+            raise ValueError("Wetness and weathering must be between zero and one")
+    if views == "material_sheet" or views == ["material_sheet"]:
+        from .textures.sheet import sheet
+
+        w = width if width is not None else 1170
+        h = height if height is not None else 740
+        if not (128 <= w <= 2048 and 128 <= h <= 2048):
+            raise ValueError("Invalid sheet dimensions")
+        with _RENDER_LOCK:
+            board = sheet(scene, (w, h), wetness=wetness, weathering=weathering)
+        return RenderResult(
+            _encode(board), ["material_sheet"], w, h, selected, [selected], [0]
+        )
     interior = views == "interior_sheet" or views == ["interior_sheet"]
     if interior:
         levels = scene.floor_elevations or (0.0,)
@@ -232,7 +263,17 @@ def render_views(
         raise ValueError("Width and height must be integers from 128 to 2048")
     with _RENDER_LOCK:
         image = _draw(
-            scene, kind, cameras, moods, cuts, (w, h), columns, rows, interior
+            scene,
+            kind,
+            cameras,
+            moods,
+            cuts,
+            (w, h),
+            columns,
+            rows,
+            interior,
+            wetness,
+            weathering,
         )
     labels = (
         [f"level_{i + 1}" for i in range(len(cameras))]

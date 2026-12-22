@@ -41,7 +41,9 @@ class Snapshot:
     def scene(self):
         parts = []
         for row in _ROW.iter_unpack(self.records):
-            name, color, material, shape, triangles = self.styles[row[0]]
+            name, color, material, shape, triangles, material_id, preview_only = (
+                self.styles[row[0]]
+            )
             parts.append(
                 core.Part(
                     name,
@@ -53,6 +55,8 @@ class Snapshot:
                     row[7:10],
                     row[10],
                     tuple(map(tuple, triangles)),
+                    material_id,
+                    preview_only,
                 )
             )
         return core.Scene(
@@ -66,7 +70,15 @@ def encode(scene, kind):
     styles = {}
     records = bytearray(len(scene.parts) * _ROW.size)
     for i, part in enumerate(scene.parts):
-        style = (part.name, part.color, part.material, part.shape, part.triangles)
+        style = (
+            part.name,
+            part.color,
+            part.material,
+            part.shape,
+            part.triangles,
+            part.material_id,
+            part.preview_only,
+        )
         index = styles.setdefault(style, len(styles))
         _ROW.pack_into(
             records,
@@ -90,6 +102,10 @@ def encode(scene, kind):
                 scene.floor_elevations,
                 list(map(astuple, scene.collisions)),
                 None if scene.lights is None else list(map(astuple, scene.lights)),
+                view.material_ids,
+                view.material_seed,
+                view.realism,
+                view.signs,
             ]
         ),
         center=view.center,
@@ -105,9 +121,11 @@ def encode(scene, kind):
 def decode(blob):
     with np.load(BytesIO(blob), allow_pickle=False) as frame:
         meta = json.loads(str(frame["metadata"]))
-        if len(meta) != 7:
+        if len(meta) != 11:
             return None
-        styles, groups, site, count, floors, hulls, lamps = meta
+        styles, groups, site, count, floors, hulls, lamps, ids, seed, realism, signs = (
+            meta
+        )
         for group in groups:
             if isinstance(group[0], list):
                 group[0] = tuple(map(tuple, group[0]))
@@ -123,6 +141,10 @@ def decode(blob):
         data = {tuple(group): frame[f"group{i}"] for i, group in enumerate(groups)}
         view = {
             "data": data,
+            "material_ids": tuple(ids),
+            "material_seed": seed,
+            "realism": realism,
+            "signs": {name: tuple(sign) for name, sign in signs.items()},
             "site": site,
             "light_count": count,
             "lights": frame["lights"],

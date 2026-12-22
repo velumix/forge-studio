@@ -268,7 +268,9 @@ def forge_author_plugin(key: str, source: str) -> dict[str, Any]:
 
 
 @app.tool(annotations=UPDATE)
-def forge_compile_and_export(project: str) -> dict[str, Any]:
+def forge_compile_and_export(
+    project: str, resolution: Literal[256, 512, 1024, 2048, 4096] = 2048
+) -> dict[str, Any]:
     """Compile local meter-unit GLB meshes, a Luau interaction overlay and a budget manifest."""
     from .compiler.export import compile_asset
 
@@ -276,7 +278,7 @@ def forge_compile_and_export(project: str) -> dict[str, Any]:
     scene = _plugin(saved.generator).generate(saved.settings)
     slug = re.sub(r"[^a-z0-9]+", "_", saved.name.lower()).strip("_") or "asset"
     slug += "_" + sha256(saved.name.encode()).hexdigest()[:8]
-    return compile_asset(scene, saved.name, EXPORT_DIR / slug)
+    return compile_asset(scene, saved.name, EXPORT_DIR / slug, resolution=resolution)
 
 
 @app.tool(annotations=READ, structured_output=False)
@@ -288,11 +290,13 @@ def forge_render_views(
     lighting: Literal["day", "sunset", "night"] = "day",
     cut_y: StrictFloat = 0,
     show_collisions: bool = False,
+    wetness: StrictFloat | None = None,
+    weathering: StrictFloat | None = None,
     width: Dimension | None = None,
     height: Dimension | None = None,
     mood: Literal[*MOODS] | None = None,
 ) -> list[TextContent | ImageContent]:
-    """Render PNG and JSON. Choose exterior_sheet, interior_sheet, hero, front, back, left, right, top, street, a preset list or [yaw,pitch,zoom]. Positive cut_y clips at world Y or above each floor on interior_sheet. Mood overrides lighting."""
+    """Render PNG and JSON. Choose exterior_sheet, interior_sheet, material_sheet, hero, front, back, left, right, top, street, a preset list or [yaw,pitch,zoom]. Positive cut_y clips at world Y or above each floor on interior_sheet. Mood overrides lighting."""
     from .headless import render_views
 
     saved = projects.get(project)
@@ -309,6 +313,8 @@ def forge_render_views(
         mood=mood,
         cut_y=cut_y,
         show_collisions=show_collisions,
+        wetness=wetness,
+        weathering=weathering,
         width=width,
         height=height,
     )

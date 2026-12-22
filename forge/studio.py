@@ -149,6 +149,99 @@ async def request(target=None, code=None):
         raise TimeoutError(f"Roblox Studio timed out. {hint}") from exc
 
 
+async def upload_asset(
+    path, creator_id, *, group=False, confirmed=False, transport=None
+):
+    """Create one owned model only after explicit upload confirmation."""
+    import httpx
+
+    if confirmed is not True:
+        raise PermissionError("Confirm the Roblox upload first")
+    path = Path(path)
+    key = os.getenv("FORGE_ROBLOX_API_KEY")
+    if not key or not re.fullmatch(r"[1-9][0-9]*", str(creator_id)):
+        raise ValueError("Configure FORGE_ROBLOX_API_KEY and a numeric creator ID")
+    if path.suffix.lower() != ".glb" or not 12 <= path.stat().st_size <= 20_000_000:
+        raise ValueError("Provide a GLB no larger than 20 MB")
+    data = await asyncio.to_thread(path.read_bytes)
+    if not data.startswith(b"glTF"):
+        raise ValueError("Invalid GLB header")
+    creator = {"groupId" if group else "userId": str(creator_id)}
+    metadata = {
+        "assetType": "Model",
+        "displayName": path.stem,
+        "description": "Forge Studio",
+        "creationContext": {"creator": creator},
+    }
+    files = {
+        "request": (None, json.dumps(metadata), "application/json"),
+        "fileContent": (path.name, data, "model/gltf-binary"),
+    }
+    async with httpx.AsyncClient(
+        base_url="https://apis.roblox.com/assets/v1/",
+        headers={"x-api-key": key},
+        transport=transport,
+        timeout=60,
+        follow_redirects=False,
+    ) as client:
+        reply = await client.post("assets", files=files)
+        reply.raise_for_status()
+        operation = reply.json()
+        for attempt in range(32):
+            if operation.get("error"):
+                raise RuntimeError(
+                    "Roblox rejected the asset. Check permissions and moderation status."
+                )
+            if operation.get("done"):
+                asset = str(operation["response"]["assetId"])
+                if not re.fullmatch(r"[1-9][0-9]*", asset):
+                    raise ValueError("Invalid model ID returned by Roblox")
+                return asset
+            route = operation.get("path", "")
+            if not re.fullmatch(r"operations/[A-Za-z0-9_-]+", route):
+                raise ValueError("Unexpected Roblox operation path")
+            if attempt:
+                await asyncio.sleep(min(attempt, 5))
+            reply = await client.get(route)
+            reply.raise_for_status()
+            operation = reply.json()
+    raise TimeoutError(f"Upload still processing. Check {route} before trying again.")
+
+
+async def publish_bundle(report, target, creator_id, *, group=False, confirmed=False):
+    """Explicit delivery of a locally compiled bundle. Never invoked by previews or exports."""
+    if confirmed is not True or target.get("mode") != "Edit":
+        raise PermissionError("Confirm the upload and select a place in Edit mode")
+    if len(report["files"]) != 1:
+        raise ValueError("Import multi-file districts locally")
+    overlay = Path(report["overlay"]).read_text(encoding="utf-8")
+    async with session() as client:
+        if target not in await _studios(client):
+            raise RuntimeError("Studio changed. Confirm the current target first.")
+        asset = await upload_asset(
+            report["glb"], creator_id, group=group, confirmed=True
+        )
+        code = f"""
+local root=game:GetService("InsertService"):LoadAsset({asset})
+root.Name="Forge_{asset}"
+root:SetAttribute("ForgeSource", "rbxassetid://{asset}")
+assert(not workspace:FindFirstChild(root.Name), "Model already exists")
+root.Parent=workspace
+local ok,result=pcall(function()
+{overlay.replace("local suppliedRoot = nil", "local suppliedRoot = root", 1)}
+end)
+if not ok then root:Destroy() error(result) end
+return "Forge created "..root.Name.." ("..#root:GetDescendants().." parts)"
+"""
+        try:
+            await perform(client, target, code)
+        except Exception as exc:
+            raise RuntimeError(
+                f"Uploaded {asset}. Studio insertion was not confirmed."
+            ) from exc
+    return {"asset_id": asset, "uri": "rbxassetid://" + asset}
+
+
 def error_text(exc):
     while isinstance(exc, BaseExceptionGroup):
         exc = exc.exceptions[0]

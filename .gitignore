@@ -7,4 +7,5 @@ __pycache__/
 *.log
 artifacts/exports/
 artifacts/renders/
+data/texture_cache/
 

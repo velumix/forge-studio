@@ -116,15 +116,15 @@ This roadmap breaks the transformation of **Forge Studio** into **6 clean, testa
 ## Phase 5 — In-App Procedural PBR Texture Engine & Roblox SurfaceAppearance
 **Goal:** Generate real, studio-quality PBR textures and crisp signage directly inside Forge Studio — matching desktop preview to Roblox `SurfaceAppearance` 1:1.
 
-- [ ] **Procedural PBR Material Synthesizer (`forge/textures/materials.py`)**:
+- [x] **Procedural PBR Material Synthesizer (`forge/textures/materials.py`)**:
   - Build deterministic NumPy/Pillow heightfield-to-PBR generators producing aligned `1024×1024` / `2048×2048` **`ColorMap`**, **`NormalMap`**, **`RoughnessMap`**, **`MetalnessMap`**, and **`EmissiveMap`** PNGs.
   - Ship 20+ architectural materials (bricks, fluted stucco, cast concrete, limestone, travertine, standing-seam metal, patina copper, brushed brass/steel, hardwood, terrazzo, subway tile, asphalt, mullion glass).
   - Disk cache keyed by `(material_id, params_hash, resolution)` so repeated builds compile in milliseconds.
-- [ ] **Dynamic Signage & Decal Atlas Baker (`forge/textures/signage.py`)**:
+- [x] **Dynamic Signage & Decal Atlas Baker (`forge/textures/signage.py`)**:
   - Render crisp building names, neon marquees, storefront signage, and street signs onto UV-mapped Color + Emissive atlases (replacing hundreds of tiny letter cylinders).
-- [ ] **Viewport PBR Shader Upgrade (`forge/renderer.py` + `forge/glsl/object.frag`)**:
+- [x] **Viewport PBR Shader Upgrade (`forge/renderer.py` + `forge/glsl/object.frag`)**:
   - Bind generated Albedo, Normal, Roughness, Metalness, and Emissive textures directly in ModernGL so desktop preview and headless MCP screenshots accurately preview the final textured meshes!
-- [ ] **Roblox Delivery Pipeline (`forge/studio.py`)**:
+- [x] **Roblox Delivery Pipeline (`forge/studio.py`)**:
   - Embed all generated PBR textures inside `.glb` exports (automatic `SurfaceAppearance` creation on Roblox 3D Import).
   - Add optional **Roblox Open Cloud Assets API** uploader (`FORGE_ROBLOX_API_KEY`) to upload `.glb` models asynchronously, retrieve `rbxassetid://`, and spawn + align the full mesh + collision + interactive assembly inside an open Studio place via StudioMCP!
 - **Exit Gate:** Exported `.glb` imports into Roblox Studio with crisp `SurfaceAppearance` PBR materials (brick relief, brushed brass reflections, glowing neon marquee) matching the Forge Studio viewport.

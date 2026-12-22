@@ -26,7 +26,9 @@ def _padded(data, fill=b"\0"):
 
 
 class GLB:
-    def __init__(self, title):
+    def __init__(self, title, textures=None):
+        self.textures = textures
+        self.embedded = {}
         self.data = bytearray()
         self.doc = {
             "asset": {"version": "2.0", "generator": "Forge Studio"},
@@ -68,7 +70,15 @@ class GLB:
 
     def material(self, c):
         transparent = c.layer == "Glass"
-        name = c.material + ("_Transparent" if transparent else "")
+        name = c.material + (
+            "_Transparent"
+            if transparent
+            else "_Windows"
+            if c.layer == "Glazing"
+            else "_Trim"
+            if c.layer == "Trim"
+            else ""
+        )
         if name not in self.materials:
             metal = any(
                 t in c.material.lower() for t in ("metal", "brass", "steel", "copper")
@@ -84,6 +94,8 @@ class GLB:
                 mat.update(alphaMode="BLEND", doubleSided=True)
             if c.material == "Neon":
                 mat["emissiveFactor"] = [0.72, 0.52, 0.28]
+            if self.textures:
+                self.textures.bind(self, mat, c)
             self.materials[name] = len(self.doc["materials"])
             self.doc["materials"].append(mat)
         return self.materials[name]
@@ -99,8 +111,18 @@ class GLB:
         atlas = c.layer == "Sign" or c.material.lower().startswith(
             ("signage", "hero_trim", "atlas_")
         )
-        _, norm, uv, tan = prepare(c.vertices, c.faces, atlas=atlas)
+        from .textures import _key
+
+        tile = self.textures.tiles.get(_key(c), 8) if self.textures else 8
+        _, norm, uv, tan = prepare(
+            c.vertices,
+            c.faces,
+            atlas=atlas and not c.material.startswith("signage_"),
+            tile_studs=tile,
+        )
         rgba = np.repeat(c.rgba, 3, axis=0)
+        if self.textures:
+            self.textures.coordinates(c, uv, tan, norm, rgba)
         rows = np.ascontiguousarray(
             np.column_stack(
                 (c.vertices[c.faces].reshape(-1, 3) * METERS, norm, uv, tan, rgba)
@@ -171,24 +193,28 @@ class GLB:
         )
 
 
-def _files(title, chunks):
-    glb = GLB(title)
+def _files(title, chunks, textures):
+    glb = GLB(title, textures)
     for c in chunks:
         glb.add(c)
     binary = glb.binary()
     if len(binary) <= MAX_FILE:
         yield binary
         return
+    if textures and textures.compact():
+        yield from _files(title, chunks, textures)
+        return
     if len(chunks) < 2:
         raise ValueError("Single mesh exceeds the local import budget")
     pivot = len(chunks) // 2
-    yield from _files(title, chunks[:pivot])
-    yield from _files(title, chunks[pivot:])
+    yield from _files(title, chunks[:pivot], textures)
+    yield from _files(title, chunks[pivot:], textures)
 
 
-def compile_asset(scene, name=None, output_dir=None):
+def compile_asset(scene, name=None, output_dir=None, *, resolution=2048):
     from .collision import build_collisions
     from .overlay import generate_overlay
+    from .textures import Textures
 
     graph = (
         scene
@@ -205,7 +231,8 @@ def compile_asset(scene, name=None, output_dir=None):
     overlay = generate_overlay(graph, title, collisions)
     solids = sum(isinstance(v, SolidVolume) for v in graph.walk())
     interactive = sum(isinstance(v, InteractiveInstance) for v in graph.walk())
-    files = list(_files(title, chunks))
+    textures = Textures(graph, chunks, directory / "textures", resolution)
+    files = list(_files(title, chunks, textures))
     paths = [
         directory / (title + ("" if i == 0 else f"_{i + 1:02}") + ".glb")
         for i in range(len(files))
@@ -232,6 +259,7 @@ def compile_asset(scene, name=None, output_dir=None):
     instanced = sum(len(c.instances) for c in chunks)
     report = {
         "project": name,
+        **textures.estimates(),
         "pivot": [0, 0, 0],
         "meters_per_stud": METERS,
         "input_primitives": solids,

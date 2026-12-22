@@ -4,6 +4,14 @@ uniform vec3 sun;
 uniform vec3 eye;
 uniform sampler2DShadow depth_map;
 uniform sampler2D grain;
+uniform sampler2DArray albedo_array;
+uniform sampler2DArray normal_array;
+uniform sampler2DArray orm_array;
+uniform sampler2DArray emissive_array;
+// Studs per tile, tint mask, rain exposure, mapping mode.
+uniform vec4 material_info[64];
+uniform float weathering;
+uniform float wetness;
 uniform float radius;
 uniform float cut_y;
 uniform bool evening;
@@ -22,6 +30,8 @@ in vec3 local;
 in vec3 n;
 in vec4 color;
 flat in int surface;
+flat in int materialLayer;
+flat in int atlasCell;
 flat in vec3 dimensions;
 flat in float topY;
 layout(location=0) out vec4 frag;
@@ -79,6 +89,55 @@ vec3 environment(vec3 r){
     town=mix(grove,town,smoothstep(trees-.01,trees+.01,r.y));
     return mix(town,result,smoothstep(horizon-.005,horizon+.005,r.y));
 }
+vec3 linearRGB(vec3 rgb){
+    return mix(rgb/12.92,pow((rgb+.055)/1.055,vec3(2.4)),step(vec3(.04045),rgb));
+}
+vec3 fresnelSchlick(vec3 f0,float cosine){
+    return f0+(1.-f0)*pow(1.-clamp(cosine,0.,1.),5.);
+}
+// Cook-Torrance, GGX distribution and Schlick-Smith visibility.
+// Key and fixture intensities are calibrated for unit Lambertian reflectance.
+vec3 directLight(vec3 N,vec3 V,vec3 L,vec3 albedo,float rough,float metal){
+    float nl=max(dot(N,L),0.);
+    if(nl<=0.)return vec3(0.);
+    float nv=max(dot(N,V),.001);
+    vec3 H=normalize(L+V);
+    float nh=max(dot(N,H),0.);
+    float a2=pow(rough,4.);
+    float denom=nh*nh*(a2-1.)+1.;
+    float piD=a2/max(denom*denom,1e-8);
+    float k=(rough+1.)*(rough+1.)*.125;
+    float vis=.25/(mix(nv,1.,k)*mix(nl,1.,k));
+    vec3 F=fresnelSchlick(mix(vec3(.04),albedo,metal),dot(V,H));
+    vec3 diffuse=(1.-F)*(1.-metal)*albedo;
+    return nl*diffuse+min(nl*piD*vis*F,vec3(6.));
+}
+// Same dominant-axis box projection as compiler/uv.py. Positive V points
+// up on every wall. The bitangent follows the surface on pitched roofs.
+vec3 mappedNormal(vec3 N,float tile,int mode,out vec3 address){
+    vec3 a=abs(N);
+    vec3 U,V;
+    if(a.x>=max(a.y,a.z)){
+        U=vec3(0.,0.,-sign(N.x)); V=vec3(0.,1.,0.);
+    }else if(a.y>=a.z){
+        U=vec3(sign(N.y),0.,0.); V=vec3(0.,0.,-1.);
+    }else{
+        U=vec3(sign(N.z),0.,0.); V=vec3(0.,1.,0.);
+    }
+    address=vec3(vec2(dot(world,U),dot(world,V))/tile,float(materialLayer));
+    if(mode==2 || mode==3){
+        // Upper windows use four rows, road decals use the first of two.
+        vec2 cell=vec2(atlasCell%4,atlasCell/4);
+        vec2 panel=mode==2?local.xy:vec2(local.x,-local.z);
+        vec2 gridSize=vec2(4.,mode==2?4.:2.);
+        address.xy=(vec2(cell.x,gridSize.y-1.-cell.y)+.5+.95*panel)/gridSize;
+    }else if(mode==4){
+        address.xy=.5+local.xy;
+    }
+    vec3 T=normalize(cross(V,N));
+    vec3 bump=texture(normal_array,address).rgb*2.-1.;
+    return normalize(mat3(T,cross(N,T),N)*bump);
+}
 void main(){
     if(cut_y>0. && world.y>cut_y)discard;
     vec3 normal=normalize(n);
@@ -94,8 +153,12 @@ void main(){
     if(mirrorPass){
         if(world.y<1.18)discard;
         vec3 albedo=pow(color.rgb,vec3(2.2));
-        float intensity=(surface==2)?4.8:(surface==15?1.52:.22);
-        frag=vec4(albedo*intensity,1.);
+        float intensity=(surface==2)?4.8:(surface==15?1.52:(night?.14:evening?.28:.63));
+        vec3 glow=vec3(0.);
+        if(materialLayer>=0 && material_info[materialLayer].w==4. && local.z>.4999){
+            glow=linearRGB(texture(emissive_array,vec3(.5+local.xy,float(materialLayer))).rgb)*4.;
+        }
+        frag=vec4(albedo*intensity+glow,1.);
         return;
     }
     vec3 view=normalize(eye-world);
@@ -127,7 +190,52 @@ void main(){
     }
     float rough=.7;
     float metal=0.;
-    if(surface==0 || surface==3 || surface==7 || surface==10 || surface==14){
+    float occlusion=1.;
+    vec3 emission=vec3(0.);
+    vec3 geometric=normal;
+    bool exposed=false;
+    int mode=materialLayer>=0?int(material_info[materialLayer].w):0;
+    if(mode==3 && geometric.y<.95)discard;
+    if(materialLayer>=0 && (mode!=4 || local.z>.4999)){
+        vec4 info=material_info[materialLayer];
+        vec3 address;
+        normal=mappedNormal(geometric,info.x,mode,address);
+        vec4 paint=texture(albedo_array,address);
+        vec3 orm=texture(orm_array,address).rgb;
+        emission=linearRGB(texture(emissive_array,address).rgb);
+        rough=clamp(orm.g,.05,1.);
+        metal=orm.b;
+        occlusion=orm.r;
+        exposed=info.z>.5;
+        if(mode>=2){
+            base=paint.rgb;
+            if(mode==3){
+                alpha*=paint.a;
+                if(alpha<.015)discard;
+            }
+            if(mode==2 && !evening)emission*=.13;
+        }else if(info.y>.5){
+            // The neutral tint substrate is sRGB 200. Keep mortar and
+            // untinted metal details independent of the instance palette.
+            base=paint.rgb*mix(vec3(1.),base*(255./200.),paint.a);
+        }else{
+            base=mix(base,paint.rgb,.52);
+        }
+        if(mode==1){
+            float angle=clamp(dot(view,normal),0.,1.);
+            base*=.88+.29*cos(9.*angle+vec3(.7,2.8,5.));
+        }
+        // World-space weathering breaks tile repetition. Concentrate
+        // splashback near grade and gravity streaks below ledges.
+        float wall=1.-abs(geometric.y);
+        float splash=(1.-smoothstep(.1,2.9,world.y+noise.b*.9))*wall;
+        float rain=texture(grain,vec2(uv.x*.169,world.y*.006)).g;
+        float drip=smoothstep(.54,.87,rain)*wall*(1.-smoothstep(.0,3.,topY-world.y));
+        float wear=weathering*(1.-.7*metal);
+        base*=1.+wear*(.36*broad-.32*splash-.21*drip);
+        rough=clamp(rough+wear*(.12*splash+.14*noise.b),.05,1.);
+        base=clamp(base,.016,.97);
+    }else if(surface==0 || surface==3 || surface==7 || surface==10 || surface==14){
         float strength=surface==7?.76:.38;
         base*=1.+strength*(.52*noise.g+.4*noise.b+.52*fine+.34*broad+.4*noise.r);
         if(surface==10){
@@ -200,6 +308,20 @@ void main(){
         rough=.33;
         metal=.54;
     }
+    bool road=surface==0 && base.g<=base.b*1.08;
+    bool paving=world.y<1.5&&(road||surface==3||surface==7||surface==10);
+    bool rainPaving=wetness>0. && (paving||exposed) && geometric.y>.95;
+    float film=0.;
+    if(rainPaving){
+        float basin=broad+noise.b*.57+noise.g*.18+wetness*.47-.32;
+        float puddle=smoothstep(-.068,.049,basin)*smoothstep(.0,.42,wetness);
+        // Also reflect wherever the baker has already flattened the substrate.
+        if(exposed)puddle=max(puddle,1.-smoothstep(.10,.27,rough));
+        film=mix(.46*wetness,1.,puddle);
+        normal=normalize(mix(normal,geometric,puddle));
+        rough=mix(mix(rough,.34,wetness),.077,puddle);
+    }
+    nd=dot(normal,sun);
     vec3 key=evening?vec3(1.86,.855,.355):vec3(1.57,1.32,1.04);
     vec3 ambient=evening?vec3(.145,.181,.27):vec3(.295,.367,.49);
     if(site.z>=4.){
@@ -211,23 +333,27 @@ void main(){
         ambient=vec3(.059,.092,.168);
     }
     ambient*=.79+.31*normal.y-.065*normal.x+.04*normal.z;
-    vec3 albedo=pow(max(base,vec3(.001)),vec3(2.2));
-    vec3 radiance=albedo*(ambient+key*max(0.,nd)*aoSun);
+    vec3 albedo=linearRGB(max(base,vec3(.001)))*(1.-.42*film);
+    vec3 radiance=albedo*(1.-metal)*ambient*occlusion;
+    radiance+=key*aoSun*directLight(normal,view,sun,albedo,rough,metal);
     if(evening && surface!=9 && surface!=0){
         for(int i=0;i<lamp_count;i++){
             if(cut_y>0. && fixtures[i].y>cut_y)continue;
             vec3 delta=fixtures[i].xyz-world;
             float range=fixtures[i].w;
             float falloff=max(0.,1.-length(delta)/range);
-            radiance+=albedo*lamp_colors[i].rgb*lamp_colors[i].a*2.9*falloff*falloff*max(0.,dot(normal,normalize(delta)));
+            if(falloff>0. && falloff<1.){
+                vec3 lit=directLight(normal,view,normalize(delta),albedo,rough,metal);
+                radiance+=lit*lamp_colors[i].rgb*lamp_colors[i].a*2.9*falloff*falloff;
+            }
         }
     }
     vec3 reflected=reflect(-view,normal);
     float fresnel=pow(clamp(1.-dot(view,normal),0.,1.),4.);
-    float spec=pow(max(0.,dot(normal,normalize(view+sun))),mix(160.,14.,rough));
-    radiance+=key*spec*aoSun*(.021+.38*metal);
-    if(surface==11){
-        radiance+=environment(reflected)*(.036+.115*fresnel);
+    if(metal>.01 || (materialLayer>=0 && rough<.55)){
+        vec3 F=fresnelSchlick(mix(vec3(.04),albedo,metal),dot(view,normal));
+        vec3 env=mix(environment(reflected),ambient,rough*rough);
+        radiance+=env*F*occlusion*(1.-.48*rough);
     }
     if(surface==1 || surface==12){
         bool water=surface==12;
@@ -239,9 +365,9 @@ void main(){
         }
         vec3 env=environment(reflected);
         float sheen=water?.24:.27;
-        if(water)radiance=albedo*(.9+.6*noise.b+.7*noise.g);
-        else radiance=albedo*vec3(.53,.59,.64)*(.86+.16*local.y);
-        if(night)radiance*=vec3(.15,.18,.26);
+        vec3 body=water?albedo*(.9+.6*noise.b+.7*noise.g):albedo*vec3(.53,.59,.64)*(.86+.16*local.y);
+        if(night)body*=vec3(.15,.18,.26);
+        radiance=mix(body,radiance,materialLayer>=0?.45:0.);
         radiance=mix(radiance,env*vec3(.53,.77,.95)*(.53+.47*aoSun),sheen+fresnel*.46);
         vec3 glint=night?vec3(.21,.28,.41):vec3(1.,.9,.65);
         radiance+=glint*pow(max(dot(reflected,sun),0.),220.)*aoSun;
@@ -258,6 +384,7 @@ void main(){
         vec3 backlight=night?vec3(.018,.026,.009):vec3(.19,.23,.025);
         radiance+=backlight*pow(max(dot(-sun,view),0.),3.)*aoSun;
     }
+    radiance+=emission*(evening?2.6:1.);
     float dist=length(world-eye)/radius;
     float fog=surface==0?smoothstep(3.05,9.,dist):.008*smoothstep(.8,4.,dist);
     if(surface==0){
@@ -265,20 +392,17 @@ void main(){
         radiance=mix(radiance,mix(sky(-view),city,.16),fog);
     }else radiance=mix(radiance,night?vec3(.038,.067,.132):vec3(.63,.73,.85),fog);
     bool coastalRoad=site.z>=4. && evening && (surface==0||surface==7) && world.z>17.;
-    // The preview ground also paints grass verges. Only its neutral paving gets wet.
-    bool road=surface==0 && base.g<=base.b*1.08;
-    bool rainPaving=night && world.y<1.5 && (road||surface==3||surface==7||surface==10);
-    if((coastalRoad || rainPaving) && normal.y>.9){
+    if((coastalRoad || rainPaving) && geometric.y>.9){
         vec2 screen=gl_FragCoord.xy/viewport;
         vec2 warp=(vec2(noise.g+.45*fine,noise.r+noise.b)+vec2(fine,broad)*.54)*vec2(.009,.069);
-        vec3 wet=textureLod(mirror,screen+warp,2.25).rgb;
-        wet+=textureLod(mirror,screen+warp*.64,3.6).rgb;
+        warp*=1.-.85*film;
+        vec3 wet=textureLod(mirror,screen+warp,2.25-1.91*film).rgb;
+        wet+=textureLod(mirror,screen+warp*.64,3.6-1.74*film).rgb;
         if(rainPaving){
-            float puddle=smoothstep(-.12,.16,broad+noise.b*.57+noise.g*.18);
-            float film=(.31+.69*puddle)*(surface==3||surface==10?.61:1.)*(1.-fog);
-            float sheen=film*(.32+.68*sqrt(fresnel));
-            radiance*=1.-.46*film;
-            radiance+=sheen*(vec3(.021,.042,.085)+wet*(.185+.09*noise.r));
+            float sheen=film*(.22+.78*sqrt(fresnel))*(1.-fog);
+            vec3 skyLight=sky(reflected);
+            vec3 mirrorLight=paving?wet*(.22+.08*noise.r):skyLight*.21;
+            radiance+=sheen*(skyLight*(night?.60:.11)+mirrorLight);
         }else{
             radiance+=wet*(.084+.088*noise.r+.059*noise.b)*smoothstep(.0,.19,screen.y+.08);
         }

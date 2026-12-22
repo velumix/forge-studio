@@ -18,7 +18,8 @@ local function valid(model)
     return false
 end
 
-local root = workspace:FindFirstChild(modelName)
+local root = suppliedRoot or workspace:FindFirstChild(modelName)
+if suppliedRoot then assert(valid(root), "Uploaded asset contains no Forge meshes") end
 if not valid(root) then
     local selected = game:GetService("Selection"):Get()
     assert(#selected == 1 and valid(selected[1]), "Select the imported Forge model in Workspace")
@@ -215,6 +216,9 @@ for _, mesh in root:GetDescendants() do
         mesh.Transparency = 0
     elseif layer == "Sign" then
         mesh.Material = Enum.Material.Neon
+    elseif not mesh.Name:find("_signage_") and not mesh.Name:find("_decals_") then
+        local surface = mesh:FindFirstChildOfClass("SurfaceAppearance")
+        if surface then pcall(function() surface.AlphaMode = Enum.AlphaMode.TintMask end) end
     end
     count += 1
 end

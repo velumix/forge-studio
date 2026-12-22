@@ -39,12 +39,15 @@ def generate_overlay(
             (p.name, p.position, p.size, p.shape, p.rotation) for p in collisions
         ],
         "native": [
-            asdict(n) for n in graph.walk() if isinstance(n, InteractiveInstance)
+            asdict(n)
+            for n in graph.walk()
+            if isinstance(n, InteractiveInstance) and not n.properties.get("texture")
         ],
         "lights": [asdict(n) for n in graph.lights],
     }
     lines = [
         "-- Run once in Studio Edit mode after Meter import at origin.",
+        "local suppliedRoot = nil",
         f"local modelName = {_literal(model_name)}",
     ]
     for key, records in rows.items():
