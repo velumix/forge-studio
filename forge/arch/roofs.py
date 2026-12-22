@@ -155,14 +155,14 @@ def _parapet(node, fp, y, spec):
                 ("Shadow line", -0.32, 0.18, 1.47, TEAL, "Metal"),
                 ("Crown cornice", 0.01, 0.48, 2.68, spec.color, "Limestone"),
                 ("Coping seat", h - 0.04, 0.24, 1.17, spec.color, "Limestone"),
-                ("Coping cap", h + 0.16, 0.17, 1.05, BRASS, "Metal"),
+                ("Coping cap", h + 0.165, 0.17, 1.05, BRASS, "Metal"),
             ):
                 node.box(
                     label,
                     x,
                     y + level,
                     z,
-                    length + 0.14,
+                    length + 0.18,
                     height,
                     depth,
                     color,

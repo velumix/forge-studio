@@ -1,6 +1,6 @@
 # Phase 1 Prompt — Visual Closed-Loop MCP, Cinematic Moods, Cutaways & Live Desktop Sync
 
-> **Status:** Pending  
+> **Status:** ✅ Done
 > **Prerequisites:** Phase 0 complete (`velumix/forge-studio` initialized with `docs/` specs)  
 > **Next Phase:** [docs/phases/phase-2.md](phase-2.md)
 

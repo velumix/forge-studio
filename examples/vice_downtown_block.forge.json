@@ -1,0 +1,431 @@
+{
+  "schema_version": "2.0",
+  "name": "Vice Downtown Block",
+  "seed": 1987,
+  "style": "art_deco",
+  "site_context": "urban",
+  "glass_mode": "hybrid_glass",
+  "materials": {
+    "primary": "smooth_stucco",
+    "trim": "brushed_brass",
+    "interior_floor": "terrazzo_cream",
+    "glass": "architectural_glass"
+  },
+  "site": {
+    "width": 228,
+    "depth": 78,
+    "roads": [
+      {
+        "side": "south",
+        "width": 28,
+        "sidewalk": 10
+      },
+      {
+        "side": "east",
+        "width": 18
+      }
+    ],
+    "parcels": [
+      {
+        "id": "lido",
+        "x": -81,
+        "z": -4,
+        "width": 48,
+        "depth": 48
+      },
+      {
+        "id": "sol",
+        "x": -28,
+        "z": -4,
+        "width": 54,
+        "depth": 48
+      },
+      {
+        "id": "ocean",
+        "x": 28,
+        "z": -4,
+        "width": 54,
+        "depth": 48
+      },
+      {
+        "id": "arcade",
+        "x": 81,
+        "z": -4,
+        "width": 48,
+        "depth": 48
+      }
+    ]
+  },
+  "buildings": [
+    {
+      "id": "lido",
+      "style": "mediterranean",
+      "parcel": "lido",
+      "wings": [
+        {
+          "id": "main",
+          "footprint": {
+            "shape": "rect",
+            "width": 42,
+            "depth": 34
+          },
+          "stories": [
+            {
+              "id": "shop",
+              "height": 16,
+              "facade": {
+                "bay_width": 13,
+                "mullions": {
+                  "cols": 2,
+                  "rows": 1
+                },
+                "primary": "FAD6A2",
+                "secondary": "CA7653",
+                "bay_type": "storefront",
+                "marquee": {
+                  "depth": 5.5,
+                  "width": 18
+                }
+              },
+              "interior": {
+                "layout": {
+                  "id": "salon",
+                  "program": "cafe",
+                  "furnish": true
+                },
+                "ceiling_lights": "auto_grid"
+              }
+            },
+            {
+              "id": "upper",
+              "height": 12,
+              "repeat": 2,
+              "enterable": false,
+              "facade": {
+                "bay_width": 13,
+                "mullions": {
+                  "cols": 2,
+                  "rows": 1
+                },
+                "primary": "FAD6A2",
+                "secondary": "CA7653",
+                "north": {
+                  "bays": 3,
+                  "bay_type": "window"
+                },
+                "west": {
+                  "bays": 2,
+                  "bay_type": "window"
+                },
+                "east": {
+                  "bays": 2,
+                  "bay_type": "window"
+                }
+              }
+            }
+          ],
+          "roof": {
+            "type": "hip",
+            "height": 7,
+            "color": "9E5444"
+          }
+        }
+      ]
+    },
+    {
+      "id": "sol",
+      "style": "art_deco",
+      "parcel": "sol",
+      "wings": [
+        {
+          "id": "main",
+          "footprint": {
+            "shape": "rect",
+            "width": 48,
+            "depth": 40
+          },
+          "stories": [
+            {
+              "id": "shop",
+              "height": 16,
+              "facade": {
+                "bay_width": 13,
+                "mullions": {
+                  "cols": 2,
+                  "rows": 1
+                },
+                "primary": "FFE9CF",
+                "secondary": "EE826B",
+                "bay_type": "storefront",
+                "marquee": {
+                  "depth": 5.5,
+                  "width": 18
+                }
+              },
+              "interior": {
+                "layout": {
+                  "id": "salon",
+                  "program": "lobby",
+                  "furnish": true
+                },
+                "ceiling_lights": "auto_grid"
+              }
+            },
+            {
+              "id": "upper",
+              "height": 12,
+              "repeat": 5,
+              "enterable": false,
+              "facade": {
+                "bay_width": 13,
+                "mullions": {
+                  "cols": 2,
+                  "rows": 1
+                },
+                "primary": "FFE9CF",
+                "secondary": "EE826B",
+                "north": {
+                  "bays": 3,
+                  "bay_type": "window"
+                },
+                "west": {
+                  "bays": 2,
+                  "bay_type": "window"
+                },
+                "east": {
+                  "bays": 2,
+                  "bay_type": "window"
+                }
+              }
+            }
+          ],
+          "roof": {
+            "type": "stepped_crown",
+            "tiers": 3,
+            "spire": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "ocean",
+      "style": "modern_glass",
+      "parcel": "ocean",
+      "wings": [
+        {
+          "id": "main",
+          "footprint": {
+            "shape": "rect",
+            "width": 46,
+            "depth": 36
+          },
+          "stories": [
+            {
+              "id": "shop",
+              "height": 16,
+              "facade": {
+                "bay_width": 13,
+                "mullions": {
+                  "cols": 2,
+                  "rows": 1
+                },
+                "primary": "B0D7D1",
+                "secondary": "186563",
+                "bay_type": "storefront",
+                "marquee": {
+                  "depth": 5.5,
+                  "width": 18
+                }
+              },
+              "interior": {
+                "layout": {
+                  "id": "salon",
+                  "program": "lounge",
+                  "furnish": true
+                },
+                "ceiling_lights": "auto_grid"
+              }
+            },
+            {
+              "id": "upper",
+              "height": 12,
+              "repeat": 3,
+              "enterable": false,
+              "facade": {
+                "bay_width": 13,
+                "mullions": {
+                  "cols": 2,
+                  "rows": 1
+                },
+                "primary": "B0D7D1",
+                "secondary": "186563",
+                "north": {
+                  "bays": 3,
+                  "bay_type": "window"
+                },
+                "west": {
+                  "bays": 2,
+                  "bay_type": "window"
+                },
+                "east": {
+                  "bays": 2,
+                  "bay_type": "window"
+                }
+              }
+            }
+          ],
+          "roof": {
+            "type": "terrace_parapet"
+          }
+        }
+      ]
+    },
+    {
+      "id": "arcade",
+      "style": "industrial_loft",
+      "parcel": "arcade",
+      "wings": [
+        {
+          "id": "main",
+          "footprint": {
+            "shape": "rect",
+            "width": 40,
+            "depth": 34
+          },
+          "stories": [
+            {
+              "id": "shop",
+              "height": 16,
+              "facade": {
+                "bay_width": 13,
+                "mullions": {
+                  "cols": 2,
+                  "rows": 1
+                },
+                "primary": "BA725A",
+                "secondary": "C9A874",
+                "bay_type": "storefront",
+                "marquee": {
+                  "depth": 5.5,
+                  "width": 18
+                }
+              },
+              "interior": {
+                "layout": {
+                  "id": "salon",
+                  "program": "cafe",
+                  "furnish": true
+                },
+                "ceiling_lights": "auto_grid"
+              }
+            },
+            {
+              "id": "upper",
+              "height": 12,
+              "repeat": 2,
+              "enterable": false,
+              "facade": {
+                "bay_width": 13,
+                "mullions": {
+                  "cols": 2,
+                  "rows": 1
+                },
+                "primary": "BA725A",
+                "secondary": "C9A874",
+                "north": {
+                  "bays": 3,
+                  "bay_type": "window"
+                },
+                "west": {
+                  "bays": 2,
+                  "bay_type": "window"
+                },
+                "east": {
+                  "bays": 2,
+                  "bay_type": "window"
+                }
+              }
+            }
+          ],
+          "roof": {
+            "type": "flat_parapet",
+            "water_tower": true
+          }
+        }
+      ]
+    }
+  ],
+  "signage": [
+    {
+      "text": "LIDO CAFE",
+      "position": [
+        -81,
+        12.52,
+        21
+      ],
+      "width": 16,
+      "height": 2.52,
+      "type": "fascia_sign",
+      "neon": true
+    },
+    {
+      "text": "SOL",
+      "position": [
+        -8,
+        48,
+        17.62
+      ],
+      "width": 6.45,
+      "height": 26,
+      "type": "vertical_blade",
+      "neon": true
+    },
+    {
+      "text": "OCEAN",
+      "position": [
+        28,
+        12.52,
+        21
+      ],
+      "width": 16,
+      "height": 2.52,
+      "type": "fascia_sign",
+      "neon": true
+    },
+    {
+      "text": "ARCADE",
+      "position": [
+        81,
+        12.52,
+        21
+      ],
+      "width": 16,
+      "height": 2.52,
+      "type": "fascia_sign",
+      "neon": true
+    },
+    {
+      "type": "fascia_sign",
+      "text": "HOTEL",
+      "position": [
+        -28,
+        12.52,
+        21
+      ],
+      "width": 16,
+      "height": 2.52
+    }
+  ],
+  "realism": {
+    "mood": "neon_rain_night",
+    "weathering": 0.41,
+    "wetness": 0.65,
+    "rooftop_greebles": "minimal",
+    "street_dressing": "standard",
+    "decals": true,
+    "back_alley_detail": true
+  },
+  "lighting": {
+    "default_time": "night"
+  }
+}

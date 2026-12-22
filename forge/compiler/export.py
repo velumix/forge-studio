@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .. import core
+from .. import core, lighting
 from ..geometry import rotations
 from ..ir import InteractiveInstance, SceneGraph, SolidVolume
 from .chunker import MAX_EXTENT, MAX_TRIS, build_chunks
@@ -201,7 +201,7 @@ def _files(title, chunks, textures):
     if len(binary) <= MAX_FILE:
         yield binary
         return
-    if textures and textures.compact():
+    if textures and textures.compact(len(binary) - MAX_FILE):
         yield from _files(title, chunks, textures)
         return
     if len(chunks) < 2:
@@ -211,7 +211,8 @@ def _files(title, chunks, textures):
     yield from _files(title, chunks[pivot:], textures)
 
 
-def compile_asset(scene, name=None, output_dir=None, *, resolution=2048):
+def compile_asset(scene, name=None, output_dir=None, *, resolution=2048, mood=None):
+    from ..qa import audit_scene
     from .collision import build_collisions
     from .overlay import generate_overlay
     from .textures import Textures
@@ -224,6 +225,8 @@ def compile_asset(scene, name=None, output_dir=None, *, resolution=2048):
     name = name or graph.name
     title = _safe(name)
     directory = Path(output_dir or core.ROOT / "artifacts" / "exports" / title.lower())
+    mood = mood or graph.metadata.get("mood") or "vice_city_golden"
+    preset = lighting.preset(mood)
     chunks = list(build_chunks(graph))
     if not chunks:
         raise ValueError("No visible architecture")
@@ -243,6 +246,8 @@ def compile_asset(scene, name=None, output_dir=None, *, resolution=2048):
     for path, data in zip(paths, files, strict=True):
         path.write_bytes(data)
     overlay_path.write_text(overlay, encoding="utf-8")
+    lighting_path = directory / "LightingPreset.luau"
+    lighting_path.write_text(preset, encoding="utf-8")
     stats = [
         {
             "name": c.name,
@@ -269,6 +274,9 @@ def compile_asset(scene, name=None, output_dir=None, *, resolution=2048):
         "instanced_nodes": instanced,
         "instance_batches": len(chunks) - static,
         "estimated_draw_calls": len(chunks),
+        "draw_call_basis": "One pass per unique mesh, assuming shared mesh and texture IDs after import. Verify in Studio Render Stats.",
+        "lighting": str(lighting_path),
+        "mood": mood,
         "total_triangles": sum(len(c.faces) * max(1, len(c.instances)) for c in chunks),
         "max_chunk_triangles": max(len(c.faces) for c in chunks),
         "collision_primitives": len(collisions),
@@ -279,13 +287,14 @@ def compile_asset(scene, name=None, output_dir=None, *, resolution=2048):
         "max_file_bytes": max(map(len, files)),
         "watertight_chunks": f"{len(chunks)}/{len(chunks)}",
         "zero_uv": 0,
-        "budget_status": "PASS",
         "chunks": stats,
         "glb": str(paths[0]),
         "files": list(map(str, paths)),
         "overlay": str(overlay_path),
         "manifest": str(manifest_path),
     }
+    report["audit"] = audit_scene(graph, report)
+    report["budget_status"] = "PASS" if report["audit"]["passed"] else "FAIL"
     manifest_path.write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
     )

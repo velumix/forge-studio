@@ -1,6 +1,6 @@
 # Phase 5 Prompt — In-App Procedural PBR Texture Engine, Trim Sheets, `TintMask` & Viewport PBR
 
-> **Status:** Pending  
+> **Status:** ✅ Done
 > **Prerequisites:** Phase 4 complete (`docs/phases/phase-4.md`)  
 > **Next Phase:** [docs/phases/phase-6.md](phase-6.md) *(already created in `docs/phases/`)*
 

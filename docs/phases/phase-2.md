@@ -1,6 +1,6 @@
 # Phase 2 Prompt — Semantic Scene IR, `forge.arch` Parametric SDK & GTA Architectural Depth
 
-> **Status:** Pending  
+> **Status:** ✅ Done
 > **Prerequisites:** Phase 1 complete (`docs/phases/phase-1.md`)  
 > **Next Phase:** [docs/phases/phase-3.md](phase-3.md) *(already created in `docs/phases/`)*
 

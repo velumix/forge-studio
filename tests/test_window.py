@@ -239,3 +239,49 @@ def test_sync_focus_and_delete(win):
 
     seed_library(win.plugins)
     assert "Ocean Drive" not in core.projects()
+
+
+def test_showcase_build_and_mood_menu(win, app, monkeypatch):
+    from PySide6.QtWidgets import QInputDialog
+
+    from forge import blueprint
+
+    monkeypatch.setattr(
+        QInputDialog, "getText", lambda *args, **kwargs: ("My Hotel", True)
+    )
+    win.showcase(core.ROOT / "examples" / "grand_meridian_hotel.forge.json")
+    assert win.kind == "blueprint" and win.name == "My Hotel"
+    assert win.params == blueprint.read_file(
+        core.ROOT / "examples" / "grand_meridian_hotel.forge.json"
+    )
+    win.mood_actions["neon_rain_night"].trigger()
+    assert win.view.night
+    win.qa_action.trigger()
+    task = win.build_job
+    assert not win.compile_action.isEnabled()
+    assert task.wait(15000)
+    app.processEvents()
+    assert win.build_job is None and win.compile_action.isEnabled()
+    assert "0 errors" in win.entries[-1]
+    win.handle_command({"cmd": "project_updated", "name": win.name})
+    assert any("MCP" in line and win.name in line for line in win.entries)
+
+
+def test_build_uses_snapshot_and_view_mood(win, app, monkeypatch, tmp_path):
+    from forge.compiler import export
+    from forge.ir import SceneGraph
+    from forge.qa import audit_scene
+
+    result = audit_scene(SceneGraph.from_legacy_scene(win.scene))
+    compile_asset = Mock(return_value={"mesh_nodes": 10, "audit": result})
+    monkeypatch.setattr(export, "compile_asset", compile_asset)
+    monkeypatch.setattr(core, "ROOT", tmp_path)
+    win.set_mood("neon_rain_night")
+    win.compile_action.trigger()
+    task = win.build_job
+    win.set_mood("los_santos_day")
+    assert task.wait(15000)
+    app.processEvents()
+    compile_asset.assert_called_once()
+    assert compile_asset.call_args.kwargs["mood"] == "neon_rain_night"
+    assert any("Exported 10 mesh nodes" in line for line in win.entries)

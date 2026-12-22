@@ -148,13 +148,40 @@ def _coalesce(assemblies):
         yield np.vstack(points), np.vstack(triangles), np.vstack(tints)
 
 
+def batching(graph, volumes, instance_budget=3):
+    """Static imports trade some material variation for fewer individual Studio nodes."""
+    if graph.metadata.get("batch_mode") != "static":
+        if graph.site.metadata.get("signs"):
+            instance_budget = max(1, instance_budget - 1)
+        return instancing.partition(volumes, instance_budget)
+
+    # Consolidate only implicit Roblox finishes. Keep authored PBR slots,
+    # alpha boundaries, per-vertex tints and Interior / Exterior streaming groups.
+    exterior = {
+        "LeafyGrass": "Grass",
+        "Limestone": "Concrete",
+        "Pavement": "Concrete",
+        "Brick": "Concrete",
+        "Ground": "Concrete",
+        "SmoothPlastic": "CeramicTiles",
+    }
+    interior = {"SmoothPlastic": "Fabric", "CeramicTiles": "Marble"}
+    static = []
+    for v in volumes:
+        palette = interior if v.merge_group == "Interior" else exterior
+        key = palette.get(v.material_id)
+        static.append(replace(v, material_id=key) if key else v)
+    return static, []
+
+
 def build_chunks(graph, *, instance_budget=3):
     records = list(_record(graph))
-    locations = {id(v): loc for v, loc in records}
     volumes = [v for v, _ in records]
-    if graph.site.metadata.get("signs"):
-        instance_budget = max(1, instance_budget - 1)
-    static, shared = instancing.partition(volumes, instance_budget)
+    static, shared = batching(graph, volumes, instance_budget)
+    located = (
+        records if shared else zip(static, (loc for _, loc in records), strict=True)
+    )
+    locations = {id(v): loc for v, loc in located}
     buckets = defaultdict(lambda: defaultdict(list))
     legacy = "levels" in graph.metadata
     for v in static:

@@ -191,9 +191,21 @@ if not pcall(function() exterior.LevelOfDetail = Enum.ModelLevelOfDetail.SLIM en
 end
 exterior.Parent, interior.Parent = root, root
 local count = 0
+local kitIds, warned = {}, false
 for _, mesh in root:GetDescendants() do
     local zone, layer = identify(mesh)
     if not zone then continue end
+    if layer == "Kit" and not warned then
+        local family = mesh.Name:match("^(%a+_Kit_.+_%d+)_%d+$")
+        local ok, id = pcall(function() return mesh.MeshId end)
+        if family and ok and type(id) == "string" and id:match("%S") and id ~= "rbxassetid://0" then
+            if kitIds[family] and kitIds[family] ~= id then
+                warn("Forge detected distinct MeshIds in " .. family .. ". Check import settings to share one MeshId per repeated kit for GPU instancing.")
+                warned = true
+            end
+            kitIds[family] = id
+        end
+    end
     local model = zone == "Exterior" and exterior or interior
     if not mesh:IsDescendantOf(model) then mesh.Parent = model end
     mesh.Anchored = true

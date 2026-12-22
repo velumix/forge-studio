@@ -1,6 +1,6 @@
 # Phase 4 Prompt — Production Mesh Compiler, GPU Instancing, Walkable Collisions & SLIM Export
 
-> **Status:** Pending  
+> **Status:** ✅ Done
 > **Prerequisites:** Phase 3 complete (`docs/phases/phase-3.md`)  
 > **Next Phase:** [docs/phases/phase-5.md](phase-5.md) *(already created in `docs/phases/`)*
 

@@ -160,12 +160,28 @@ wall.Name, wall.Parent = "Exterior_Shell_Concrete_01",model
 local glass = Instance.new("MeshPart")
 glass.Name, glass.Parent = "Interior_Glass_Glass_02",model
 glass.Transparency=0
+local warnings = 0
+local function warn(message)
+    if message:find("MeshId") then warnings += 1 end
+end
+local function kit(family, index, id)
+    local p = Instance.new("MeshPart")
+    p.Name = "Exterior_Kit_brushed_brass_" .. family .. "_" .. index
+    p.MeshId = id and ("rbxassetid://" .. id) or ""
+    p.Parent = model
+    return p
+end
+kit("03", 1, 101)
+kit("03", 2, 101)
+kit("03", 3, nil)
+kit("04", 1, 102)
 local function run()
 """
         + _script()
         + r"""
 end
 run()
+assert(warnings==0)
 assert(not wall.CanQuery and not wall.CanCollide and not wall.CanTouch and wall.CastShadow)
 assert(not glass.CastShadow and glass.Transparency > 0 and glass.Parent==model.Interior)
 assert(model.Exterior.ModelStreamingMode==Enum.ModelStreamingMode.Atomic)
@@ -181,6 +197,15 @@ assert(i.Lift.Anchored and i.Seat.CanTouch and i.SpawnLocation.CanTouch)
 assert(i.Beam.Beam:IsA("Beam") and i.TrussPart:IsA("TrussPart"))
 assert(luau.compile(i.DoorController.Source))
 assert(not pcall(run))
+workspace = Instance.new("Folder")
+model = Instance.new("Model")
+model.Name,model.Parent = "Imported",workspace
+local first = kit("03", 1, 101)
+local second = kit("03", 2, 102)
+kit("03", 3, 103)
+run()
+assert(warnings==1)
+assert(first.MeshId=="rbxassetid://101" and second.MeshId=="rbxassetid://102")
 """,
         encoding="utf-8",
     )

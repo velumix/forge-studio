@@ -1,0 +1,358 @@
+{
+  "schema_version": "2.0",
+  "batch_mode": "static",
+  "name": "Civic Library",
+  "seed": 209,
+  "style": "civic_classical",
+  "site_context": "campus",
+  "glass_mode": "real_glass",
+  "palette": {
+    "primary": "E5D6BD",
+    "secondary": "C7A174",
+    "accent": "385456",
+    "trim": "9A7248",
+    "roof": "50837C",
+    "interior_floor": "DFCCAD"
+  },
+  "materials": {
+    "primary": "ashlar_limestone",
+    "secondary": "travertine",
+    "trim": "anodized_bronze",
+    "glass": "architectural_glass",
+    "interior_floor": "herringbone_wood",
+    "roof": "patina_copper"
+  },
+  "site": {
+    "width": 122,
+    "depth": 105,
+    "roads": [
+      "south"
+    ],
+    "dress": false,
+    "trees": [
+      {
+        "x": -48,
+        "z": -26,
+        "size": 1.7,
+        "kind": "cypress"
+      },
+      {
+        "x": -48,
+        "z": 0,
+        "size": 1.3,
+        "kind": "oak"
+      },
+      {
+        "x": -48,
+        "z": 23,
+        "size": 1.75,
+        "kind": "cypress"
+      },
+      {
+        "x": -31,
+        "z": 39,
+        "size": 1.45,
+        "kind": "cypress"
+      },
+      {
+        "x": -38,
+        "z": 39,
+        "size": 1.1,
+        "kind": "hedge"
+      },
+      {
+        "x": 48,
+        "z": -26,
+        "size": 1.7,
+        "kind": "cypress"
+      },
+      {
+        "x": 48,
+        "z": 0,
+        "size": 1.3,
+        "kind": "oak"
+      },
+      {
+        "x": 48,
+        "z": 23,
+        "size": 1.75,
+        "kind": "cypress"
+      },
+      {
+        "x": 31,
+        "z": 39,
+        "size": 1.45,
+        "kind": "cypress"
+      },
+      {
+        "x": 38,
+        "z": 39,
+        "size": 1.1,
+        "kind": "hedge"
+      }
+    ],
+    "plazas": [
+      {
+        "x": 0,
+        "z": 39,
+        "width": 44,
+        "depth": 11,
+        "steps": 0
+      }
+    ]
+  },
+  "buildings": [
+    {
+      "id": "athenaeum",
+      "wings": [
+        {
+          "id": "rotunda",
+          "footprint": {
+            "shape": "rect",
+            "width": 78,
+            "depth": 56
+          },
+          "origin": [
+            0,
+            -5
+          ],
+          "stories": [
+            {
+              "id": "stacks",
+              "height": 18,
+              "facade": {
+                "marquee": false,
+                "window_ratio": [
+                  0.68,
+                  0.73
+                ],
+                "north": {
+                  "bay_type": "window",
+                  "bays": 6
+                },
+                "south": {
+                  "bays": 5
+                }
+              },
+              "interior": {
+                "layout": {
+                  "split": "z",
+                  "ratios": [
+                    28,
+                    23
+                  ],
+                  "zones": [
+                    {
+                      "split": "x",
+                      "ratios": [
+                        26,
+                        23,
+                        26
+                      ],
+                      "zones": [
+                        {
+                          "id": "periodicals",
+                          "program": "reading_room",
+                          "furniture": [
+                            {
+                              "preset": "bookcase",
+                              "wall": "east",
+                              "offset": -8
+                            },
+                            {
+                              "preset": "bookcase",
+                              "wall": "east",
+                              "offset": 8
+                            },
+                            {
+                              "preset": "desk",
+                              "wall": "north"
+                            },
+                            {
+                              "preset": "desk",
+                              "wall": "north",
+                              "offset": -8
+                            }
+                          ],
+                          "furnish": true
+                        },
+                        {
+                          "id": "grand_stair",
+                          "program": "stairwell"
+                        },
+                        {
+                          "id": "archives",
+                          "program": "reading_room",
+                          "furniture": [
+                            {
+                              "preset": "bookcase",
+                              "wall": "west",
+                              "offset": -8
+                            },
+                            {
+                              "preset": "bookcase",
+                              "wall": "west",
+                              "offset": 8
+                            },
+                            {
+                              "preset": "desk",
+                              "wall": "north"
+                            },
+                            {
+                              "preset": "desk",
+                              "wall": "north",
+                              "offset": 8
+                            }
+                          ],
+                          "furnish": true
+                        }
+                      ]
+                    },
+                    {
+                      "id": "circulation",
+                      "program": "lobby",
+                      "furnish": true
+                    }
+                  ]
+                },
+                "ceiling_lights": "auto_grid",
+                "vertical_cores": [
+                  {
+                    "type": "grand_split",
+                    "room": "grand_stair",
+                    "width": 6,
+                    "run": 1.25
+                  }
+                ]
+              }
+            },
+            {
+              "id": "reading",
+              "height": 15,
+              "facade": {
+                "bay_width": 12,
+                "window_ratio": [
+                  0.6,
+                  0.68
+                ],
+                "south": {
+                  "bays": 7,
+                  "bay_type": "arch_window"
+                }
+              },
+              "interior": {
+                "layout": {
+                  "split": "z",
+                  "ratios": [
+                    28,
+                    23
+                  ],
+                  "zones": [
+                    {
+                      "split": "x",
+                      "ratios": [
+                        26,
+                        23,
+                        26
+                      ],
+                      "zones": [
+                        {
+                          "id": "periodicals",
+                          "program": "reading_room",
+                          "furniture": [
+                            {
+                              "preset": "bookcase",
+                              "wall": "east",
+                              "offset": -8
+                            },
+                            {
+                              "preset": "bookcase",
+                              "wall": "east",
+                              "offset": 8
+                            },
+                            {
+                              "preset": "desk",
+                              "wall": "north"
+                            },
+                            {
+                              "preset": "desk",
+                              "wall": "north",
+                              "offset": -8
+                            }
+                          ],
+                          "furnish": true
+                        },
+                        {
+                          "id": "grand_stair",
+                          "program": "stairwell"
+                        },
+                        {
+                          "id": "archives",
+                          "program": "reading_room",
+                          "furniture": [
+                            {
+                              "preset": "bookcase",
+                              "wall": "west",
+                              "offset": -8
+                            },
+                            {
+                              "preset": "bookcase",
+                              "wall": "west",
+                              "offset": 8
+                            },
+                            {
+                              "preset": "desk",
+                              "wall": "north"
+                            },
+                            {
+                              "preset": "desk",
+                              "wall": "north",
+                              "offset": 8
+                            }
+                          ],
+                          "furnish": true
+                        }
+                      ]
+                    },
+                    {
+                      "id": "reference",
+                      "program": "lounge",
+                      "furnish": true
+                    }
+                  ]
+                },
+                "ceiling_lights": "auto_grid"
+              }
+            }
+          ],
+          "roof": {
+            "type": "dome",
+            "height": 15,
+            "lantern": true
+          }
+        }
+      ]
+    }
+  ],
+  "signage": [
+    {
+      "text": "CIVIC LIBRARY",
+      "position": [
+        0,
+        31.25,
+        32.9
+      ],
+      "width": 27,
+      "height": 2.65,
+      "type": "fascia_sign",
+      "neon": true
+    }
+  ],
+  "realism": {
+    "mood": "los_santos_day",
+    "weathering": 0.37,
+    "wetness": 0.05,
+    "street_dressing": "none",
+    "decals": true
+  }
+}

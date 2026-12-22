@@ -329,6 +329,7 @@ class Site:
         self.rng = Random(graph.seed if seed is None else seed)
         self.parcels = {}
         self.roads = {}
+        self._palm_wells = []
         self.node.box(
             "Terrain pad",
             0,
@@ -457,7 +458,7 @@ class Site:
                 "SmoothPlastic",
                 role="decal",
             )
-            for x in range(0, int(stripe / 2) - 4, 12):
+            for x in range(0, int(stripe / 2) - 5, 12):
                 for sign in (-1, 1):
                     row.box(
                         "Lane dash",
@@ -519,7 +520,7 @@ class Site:
             row.box(
                 "Curb",
                 (start + end) / 2,
-                0.77,
+                0.775,
                 0.35,
                 end - start,
                 0.55,
@@ -636,7 +637,16 @@ class Site:
             sign.box(
                 "Brass molding", 0, s * height / 2, 0, width + 0.18, 0.13, 0.19, BRASS
             )
-            sign.box("Brass return", s * width / 2, 0, 0, 0.13, height, 0.19, BRASS)
+            sign.box(
+                "Brass return",
+                s * width / 2,
+                0,
+                0,
+                0.13,
+                max(0.05, height - 0.13),
+                0.19,
+                BRASS,
+            )
             if kind in ("billboard", "monument_sign"):
                 h = y - height / 2 - GRADE
                 if h > 0.1:
@@ -660,6 +670,60 @@ class Site:
             yaw=yaw,
             neon=neon,
         )
+        if kind == "vertical_blade":
+            for side in (-1, 1):
+                sign.box(
+                    "Blade fin",
+                    side * (width / 2 + 0.24),
+                    0,
+                    -0.24,
+                    0.33,
+                    height + 0.38,
+                    0.71,
+                    TEAL,
+                )
+                sign.box(
+                    "Blade light",
+                    side * (width / 2 + 0.24),
+                    0,
+                    0.15,
+                    0.11,
+                    height,
+                    0.09,
+                    "62DAD7",
+                    "Neon",
+                )
+                for i in range(3):
+                    sign.box(
+                        "Blade step",
+                        0,
+                        side * (height / 2 + 0.49 + i * 0.71),
+                        -0.28,
+                        width * (0.92 - 0.23 * i),
+                        0.72,
+                        0.66,
+                        TEAL,
+                    )
+                    sign.box(
+                        "Blade bead",
+                        0,
+                        side * (height / 2 + 0.72 + i * 0.71),
+                        0.095,
+                        width * (0.95 - 0.23 * i),
+                        0.11,
+                        0.11,
+                        BRASS,
+                    )
+                sign.box(
+                    "Blade anchor",
+                    0,
+                    side * height * 0.33,
+                    -1.83,
+                    width * 0.68,
+                    0.42,
+                    2.47,
+                    IRON,
+                )
         vertical = kind == "vertical_blade"
         scale = (
             min(width / 1.1, height / (1.4 * len(text)))
@@ -709,7 +773,10 @@ class Site:
                     (x1 - x0) / 2 + 9, self.width / 2 - abs(center) - 3
                 )
                 z = min(front + 4.9, curb - 5.4)
-                if free(x, z, 5, 5):
+                if free(x, z, 5, 5) and all(
+                    (x - a) ** 2 + (z - b) ** 2 >= 13**2 for a, b in self._palm_wells
+                ):
+                    self._palm_wells.append((x, z))
                     ring = _Kit(self.node, x, GRADE, z)
                     ring.round(
                         "Palm well", 0, 0.11, 0, 4.62, 0.22, "DAC9AD", "Concrete"
@@ -787,10 +854,10 @@ class Site:
         self.node.box(
             "Service alley",
             center,
-            0.974,
+            0.985,
             rear - depth / 2,
             width,
-            0.068,
+            0.05,
             depth,
             "615F5A",
             "Asphalt",
@@ -810,14 +877,14 @@ class Site:
         door_x = (
             opening["position"][0] if opening else center if door_x is None else door_x
         )
-        _service(_Kit(self.node, door_x, 1.008, rear, 180), opening)
+        _service(_Kit(self.node, door_x, 1.01, rear, 180), opening)
         if width > 38 and depth >= 9:
-            _dumpster(_Kit(self.node, x1 - 7, 1.008, rear - 5, 180))
+            _dumpster(_Kit(self.node, x1 - 7, 1.01, rear - 5, 180))
         for n in range(1, floor(width / 10)):
             self.node.box(
                 "Loading stripes",
                 x0 + 10 * n,
-                1.033,
+                1.035,
                 rear - depth * 0.75,
                 0.14,
                 0.05,

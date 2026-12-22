@@ -1,0 +1,300 @@
+{
+  "schema_version": "2.0",
+  "name": "Grand Meridian Hotel",
+  "seed": 178,
+  "batch_mode": "static",
+  "style": "art_deco",
+  "site_context": "waterfront",
+  "glass_mode": "real_glass",
+  "palette": {
+    "primary": "FAE7C9",
+    "secondary": "E8816C",
+    "trim": "DDA75A",
+    "accent": "15595D",
+    "roof": "50A69B",
+    "interior_floor": "E2C5A4"
+  },
+  "materials": {
+    "primary": "smooth_stucco",
+    "secondary": "fluted_stucco",
+    "trim": "brushed_brass",
+    "glass": "architectural_glass",
+    "interior_floor": "terrazzo_cream",
+    "roof": "patina_copper"
+  },
+  "site": {
+    "width": 158,
+    "depth": 88,
+    "roads": [
+      {
+        "side": "south",
+        "width": 28
+      }
+    ],
+    "trees": [
+      {
+        "x": -61,
+        "z": 31,
+        "size": 1.2,
+        "kind": "palm",
+        "detail": true
+      },
+      {
+        "x": 61,
+        "z": 31,
+        "size": 1.18,
+        "kind": "palm",
+        "detail": true
+      },
+      {
+        "x": -70,
+        "z": 1,
+        "size": 1.45,
+        "kind": "cypress"
+      },
+      {
+        "x": 70,
+        "z": 1,
+        "size": 1.45,
+        "kind": "cypress"
+      }
+    ]
+  },
+  "buildings": [
+    {
+      "id": "hotel",
+      "wings": [
+        {
+          "id": "tower",
+          "footprint": {
+            "shape": "rect",
+            "width": 66,
+            "depth": 48
+          },
+          "stories": [
+            {
+              "id": "arrival",
+              "height": 17,
+              "facade": {
+                "marquee": {
+                  "width": 23,
+                  "depth": 6
+                }
+              },
+              "interior": {
+                "template": "hotel_corridor_floor",
+                "ceiling_lights": "auto_grid",
+                "vertical_cores": [
+                  {
+                    "type": "u_turn",
+                    "room": "stairs",
+                    "width": 5.5,
+                    "run": 1.21
+                  }
+                ]
+              }
+            },
+            {
+              "id": "suites",
+              "height": 12.5,
+              "repeat": 2,
+              "facade": {
+                "bay_width": 10,
+                "mullions": {
+                  "cols": 2,
+                  "rows": 1
+                },
+                "south": {
+                  "pattern": [
+                    "window",
+                    "balcony_bay",
+                    "window",
+                    "window",
+                    "balcony_bay",
+                    "window",
+                    "pilaster"
+                  ],
+                  "balcony": {
+                    "depth": 3.7,
+                    "railing": "iron",
+                    "every_n_bays": 8
+                  }
+                }
+              },
+              "interior": {
+                "template": "hotel_corridor_floor",
+                "ceiling_lights": "none"
+              }
+            },
+            {
+              "id": "penthouse",
+              "height": 13,
+              "facade": {
+                "bay_width": 12,
+                "mullions": {
+                  "cols": 2,
+                  "rows": 1
+                },
+                "bay_type": "ribbon_window",
+                "south": {
+                  "pattern": [
+                    "ribbon_window",
+                    "ribbon_window",
+                    "window",
+                    "ribbon_window",
+                    "pilaster"
+                  ]
+                }
+              },
+              "interior": {
+                "template": "hotel_corridor_floor",
+                "ceiling_lights": "auto_grid"
+              }
+            }
+          ],
+          "roof": {
+            "type": "stepped_crown",
+            "tiers": 4,
+            "spire": true
+          }
+        },
+        {
+          "id": "palm_court",
+          "footprint": {
+            "shape": "rect",
+            "width": 32,
+            "depth": 36
+          },
+          "attach": {
+            "to": "tower",
+            "edge": "west",
+            "align": "front",
+            "overlap": 0
+          },
+          "stories": [
+            {
+              "id": "salon",
+              "height": 17,
+              "facade": {
+                "bay_type": "arch_window",
+                "window_ratio": [
+                  0.73,
+                  0.69
+                ],
+                "south": {
+                  "bays": 3
+                },
+                "marquee": false
+              },
+              "interior": {
+                "layout": {
+                  "id": "palm_court",
+                  "program": "cafe",
+                  "furnish": true
+                },
+                "ceiling_lights": "auto_grid"
+              }
+            }
+          ],
+          "roof": {
+            "type": "terrace_parapet",
+            "hvac_units": 1
+          }
+        },
+        {
+          "id": "ballroom",
+          "footprint": {
+            "shape": "rect",
+            "width": 32,
+            "depth": 36
+          },
+          "attach": {
+            "to": "tower",
+            "edge": "east",
+            "align": "front",
+            "overlap": 0
+          },
+          "stories": [
+            {
+              "id": "salon",
+              "height": 17,
+              "facade": {
+                "bay_type": "arch_window",
+                "window_ratio": [
+                  0.73,
+                  0.69
+                ],
+                "south": {
+                  "bays": 3
+                },
+                "marquee": false
+              },
+              "interior": {
+                "layout": {
+                  "id": "ballroom",
+                  "program": "lounge",
+                  "furnish": true
+                },
+                "ceiling_lights": "auto_grid"
+              }
+            }
+          ],
+          "roof": {
+            "type": "barrel_vault",
+            "height": 7
+          }
+        }
+      ]
+    }
+  ],
+  "signage": [
+    {
+      "text": "MERIDIAN",
+      "position": [
+        27.8,
+        38.4,
+        26.62
+      ],
+      "width": 6.7,
+      "height": 41,
+      "type": "vertical_blade",
+      "neon": true
+    },
+    {
+      "text": "GRAND HOTEL",
+      "position": [
+        0,
+        12.57,
+        30.56
+      ],
+      "width": 21,
+      "height": 2.35,
+      "type": "fascia_sign",
+      "neon": true
+    },
+    {
+      "text": "PALM COURT",
+      "position": [
+        -49,
+        14.3,
+        25.9
+      ],
+      "width": 19,
+      "height": 2.7,
+      "type": "fascia_sign",
+      "neon": true
+    }
+  ],
+  "realism": {
+    "mood": "vice_city_golden",
+    "weathering": 0.23,
+    "wetness": 0.33,
+    "street_dressing": "standard",
+    "back_alley_detail": true,
+    "decals": true
+  },
+  "lighting": {
+    "default_time": "sunset",
+    "interior_warmth": 2800
+  }
+}

@@ -1,12 +1,14 @@
 """Compile validated architectural intent to the same IR as Python landmarks."""
 
 from collections import defaultdict
+from copy import copy
 from itertools import pairwise
 
 from shapely import Polygon, box, union_all
 
-from ..arch import Building, ElevatorShaft, FloorPlan, Site, Staircase
-from ..arch.site import EDGES
+from ..arch import Building, ElevatorShaft, FloorPlan, Site, Staircase, furniture
+from ..arch.interior import FURNITURE
+from ..arch.site import EDGES, _Kit
 from ..arch.walls import SIDES
 from ..ir import SceneGraph, SolidVolume
 from .schema import Blueprint
@@ -143,6 +145,8 @@ def _facade(level, spec, style, colors, glass_mode, links, crown):
             "balconies": False,
             "balcony": None,
             "stringcourse": False,
+            "cornice": None,
+            "crown": False,
         }
     level.facade({"default": base, **overrides})
     for edge, offsets in links.items():
@@ -285,6 +289,7 @@ def _plan(level, spec, inset, colors, depth, automatic):
             "suite": "bed",
             "bedroom": "bed",
             "office": "desk",
+            "reading_room": "desk",
             "hallway": "sofa",
         }
         if zone.get("furnish") and not zone.get("furniture"):
@@ -316,7 +321,77 @@ def _plan(level, spec, inset, colors, depth, automatic):
                     continue
         for item in zone.get("furniture", []):
             plan.furnish(name, item["preset"], wall=item["wall"], offset=item["offset"])
+        if zone.get("furnish") and all(
+            c.get("room") and c["room"] != name
+            for c in interior.get("vertical_cores", ())
+        ):
+            _seating(room)
     return plan
+
+
+def _seating(room):
+    """Furnish broad public rooms while retaining a central arrival aisle."""
+    a, b, c, d = room.bounds
+    width, depth = c - a, d - b
+    reading = room.program == "reading_room"
+    if (
+        room.program not in ("lobby", "lounge", "reading_room", "cafe", "hallway")
+        or min(width, depth) < 20
+    ):
+        return
+    x, z = (a + c) / 2, (b + d) / 2
+    preset = "cafe_table" if reading or room.program == "cafe" else "sofa"
+    w, h = FURNITURE[preset]
+    # Use the normal clearance solver within a smaller placement envelope.
+    # Both the door reservations and the furniture list belong to the room.
+    positions = [x] if reading else [x + side * width * 0.255 for side in (-1, 1)]
+    rows = (-1, 1) if depth >= 27 and (reading or room.program == "cafe") else (0,)
+    for u in positions:
+        for row in rows:
+            v = z + row * depth * 0.15
+            bay = copy(room)
+            bay.bounds = (
+                u - w / 2 - 0.51,
+                v - h / 2 - 0.5,
+                u + w / 2 + 0.51,
+                v + h / 2 + 0.5,
+            )
+            try:
+                furniture(bay, preset, wall="north" if row <= 0 else "south")
+            except ValueError:
+                continue
+            if reading:
+                desk = _Kit(room, u, room.metadata["floor_y"], v, role="furniture")
+                for side in (-1, 1):
+                    desk.box(
+                        "Reading mat",
+                        side * 0.86,
+                        3.035,
+                        0.15,
+                        0.89,
+                        0.07,
+                        1.38,
+                        "304D49",
+                        "Fabric",
+                    )
+                    desk.box(
+                        "Open folio",
+                        side * 0.86,
+                        3.12,
+                        0.15,
+                        0.76,
+                        0.10,
+                        1.16,
+                        "F7E8C8",
+                        "Wood",
+                    )
+                desk.round("Reading light", 0, 3.67, -0.83, 0.13, 1.34, "B08D58")
+                desk.box(
+                    "Banker shade", 0, 4.38, -0.83, 0.78, 0.44, 1.32, "246C54", "Glass"
+                )
+                desk.box(
+                    "Reading bulb", 0, 4.13, -0.83, 0.64, 0.07, 1.17, "FFE3A6", "Neon"
+                )
 
 
 def _cores(wing, plans, descriptions):
@@ -436,6 +511,154 @@ def _apply_slots(wing, colors, materials):
             item.material_id = materials[slot]
 
 
+def _portico(wing, colors, site):
+    """A free-standing classical order aligned with a clear, axial entrance."""
+    floor = wing.stories[0]
+    front = floor.bounds[3]
+    if front + 10 > site.depth / 2 or len(wing.base.points) != 4:
+        return
+    entry = next(
+        (
+            o
+            for o in floor.metadata["openings"]
+            if o["side"] == "south" and o["kind"] == "DoorOpening"
+        ),
+        None,
+    )
+    if not entry:
+        return
+    x = entry["position"][0]
+    half = min(x - floor.bounds[0] - 1, floor.bounds[2] - x - 1, 22)
+    if half < 18:
+        return
+    k = _Kit(wing, x, floor.y, front)
+    stone, trim = colors["primary"], colors["trim"]
+    cap = min(wing.top - floor.y, 33) - 5
+    if cap < 12:
+        return
+    for side in (-1, 1):
+        for index in range(3):
+            offset = side * (6.7 + index * (half - 8.7) / 2)
+            if any(
+                abs(x + offset - o["position"][0]) < o["width"] / 2 + 1.4
+                for o in floor.metadata["openings"]
+                if o["side"] == "south" and o["kind"] == "DoorOpening"
+            ):
+                continue
+            c = k.at(offset, 0, 7.2)
+            c.box(
+                "Stylobate",
+                0,
+                0.53,
+                0,
+                2.55,
+                1.14,
+                2.55,
+                stone,
+                "Limestone",
+                collide=True,
+            )
+            for label, y, d, h, shade in (
+                ("Plinth", 1.2, 2.63, 0.2, trim),
+                ("Torus", 1.46, 2.37, 0.32, stone),
+                ("Column", cap / 2 + 0.31, 1.89, cap - 2.62, stone),
+                ("Necking", cap - 0.93, 2.13, 0.19, trim),
+                ("Echinus", cap - 0.61, 2.39, 0.45, stone),
+            ):
+                c.round(label, 0, y, 0, d, h, shade, "Limestone")
+            c.box("Abacus", 0, cap - 0.2, 0, 2.73, 0.41, 2.73, stone, "Limestone")
+            wing.collider("Portico column", c.point(0, cap / 2, 0), (1.86, cap, 1.86))
+        k.box(
+            "Tympanum",
+            side * half / 2,
+            cap + 7,
+            5,
+            8.6,
+            5,
+            half,
+            stone,
+            "Limestone",
+            shape="Wedge",
+            rotation=(0, -90 * side, 0),
+        )
+        for z in (9.38, 9.57):
+            k.rod(
+                "Raking cornice",
+                (0, cap + 9.53, z),
+                (side * (half + 0.4), cap + 4.45, z),
+                0.44,
+                trim,
+            )
+    for label, y, width, h, depth, shade in (
+        ("Architrave", 0.35, 0, 0.7, 9.3, stone),
+        ("Fascia", 0.85, 0.3, 0.3, 9.54, trim),
+        ("Frieze", 2.28, 0.08, 2.56, 9.3, stone),
+        ("Cornice", 3.97, 1.52, 0.82, 10.1, stone),
+        ("Cymatium", 4.46, 1.88, 0.16, 10.21, trim),
+    ):
+        k.box(
+            label,
+            0,
+            cap + y,
+            depth / 2 - 0.02,
+            half * 2 + width,
+            h,
+            depth + 0.04,
+            shade,
+            "Limestone",
+        )
+    for i in range(-16, 17):
+        k.box(
+            "Dentil",
+            i * half / 16,
+            cap + 3.54,
+            9.49,
+            0.54,
+            0.41,
+            0.46,
+            stone,
+            "Limestone",
+        )
+    for side in (-1, 1):
+        k.node.light(
+            "Portico lantern",
+            k.point(side * 8, cap - 1, 4),
+            "FFDFAC",
+            range=23,
+            brightness=1.35,
+        )
+
+
+def _ribbon(level, links, colors):
+    """Tie successive window hoods together around the public corners."""
+    if len(level.footprint.points) != 4:
+        return
+    x, z = level.footprint.center
+    y = level.y + level.height - 0.78
+    width, depth = level.footprint.width, level.footprint.depth
+    for edge in ("south", "east", "west"):
+        if edge in links:
+            continue
+        front = edge == "south"
+        w = width + 3.96 if front else depth
+        k = _Kit(level, x, y, z, EDGES[edge], role="trim").at(
+            0, 0, (depth if front else width) / 2
+        )
+        k.box(
+            "Eyebrow slab",
+            0,
+            -0.28,
+            1.03,
+            w,
+            0.35,
+            1.86,
+            colors["primary"],
+            "Concrete",
+        )
+        k.box("Brass lip", 0, -0.21, 2.01, w, 0.12, 0.10, colors["trim"])
+        k.box("Cove light", 0, -0.41, 2.025, w, 0.065, 0.13, "FCA67E", "Neon")
+
+
 def _building(graph, site, bp, spec):
     style_id = spec.style or bp.style
     style = STYLES[style_id]
@@ -493,9 +716,17 @@ def _building(graph, site, bp, spec):
                 )
             if bp.realism.decals:
                 level.metadata["decals"] = True
+            if style_id == "art_deco" and level.index and level is not wing.stories[-1]:
+                _ribbon(level, links[level], colors)
         _cores(wing, plans, cores)
         if wing not in supported:
             _roof(wing, model, style, colors, bp)
+        if (
+            style_id == "civic_classical"
+            and model is spec.wings[0]
+            and not model.attach
+        ):
+            _portico(wing, colors, site)
         _apply_slots(wing, colors, bp.materials)
     return building
 
@@ -590,6 +821,7 @@ def compile_blueprint(bp: Blueprint | dict) -> SceneGraph:
         style=bp.style,
         realism=_data(bp.realism),
         mood=bp.realism.mood,
+        batch_mode=bp.batch_mode,
         lighting=_data(bp.lighting),
         materials=dict(bp.materials),
     )
@@ -598,8 +830,6 @@ def compile_blueprint(bp: Blueprint | dict) -> SceneGraph:
     _dressing(site, bp, buildings)
     if bp.realism.decals:
         for side, width in site.roads.items():
-            from ..arch.site import _Kit
-
             span = site.width if side in ("north", "south") else site.depth
             street = _Kit(graph.site, 0, 0, 0, EDGES[side])
             for i in range(4):

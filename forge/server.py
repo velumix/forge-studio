@@ -4,6 +4,7 @@ import base64
 import json
 import re
 from collections import Counter
+from functools import lru_cache
 from hashlib import sha256
 from sqlite3 import IntegrityError
 from typing import Annotated, Any, Literal
@@ -43,6 +44,19 @@ def _plugin(key: str):
     return plugins[key]
 
 
+@lru_cache(maxsize=1)
+def _blueprint_scene(document: str) -> core.Scene:
+    """Retain just the current read-only preview across an MCP authoring loop."""
+    return blueprint.generator.generate(json.loads(document))
+
+
+def _scene(generator, settings):
+    if generator == "blueprint":
+        # Key by the complete saved document so desktop edits invalidate the preview.
+        return _blueprint_scene(json.dumps(settings, allow_nan=False))
+    return _plugin(generator).generate(settings)
+
+
 def _bounds(scene: core.Scene) -> dict:
     low, high = bounds(scene.parts)
     return {
@@ -72,7 +86,7 @@ def _stats(project: projects.Project, scene: core.Scene | None = None) -> dict:
     is_bp = project.generator == "blueprint"
     settings = project.settings if is_bp else plugin.defaults() | project.settings
     if scene is None:
-        scene = plugin.generate(settings)
+        scene = _scene(project.generator, settings)
     return {
         "name": project.name,
         "type": "blueprint" if is_bp else "plugin",
@@ -146,7 +160,14 @@ def export_luau(name: str) -> str:
 @app.tool(annotations=READ)
 def forge_catalog() -> dict[str, Any]:
     """Discover generators, controls, defaults, palettes and lighting moods."""
-    return generators() | {"moods": list(MOODS)}
+    from .blueprint.schema import STYLES
+    from .textures.materials import CATALOG
+
+    return generators() | {
+        "moods": list(MOODS),
+        "styles": list(STYLES),
+        "materials": sorted(CATALOG),
+    }
 
 
 @app.tool(annotations=READ)
@@ -233,7 +254,7 @@ def forge_create_blueprint(
     generator = _plugin("blueprint")
     doc = generator.validated(blueprint)
     name = name or doc["name"]
-    scene = generator.generate(doc)
+    scene = _scene("blueprint", doc)
     try:
         core.save(name, "blueprint", doc, preview=scene)
     except IntegrityError as exc:
@@ -252,7 +273,7 @@ def forge_patch_blueprint(
 
     project = _blueprint_project(name)
     doc = apply_patch(project.settings, operations)
-    scene = blueprint.generator.generate(doc)
+    scene = _scene("blueprint", doc)
     return _report_edit(project.update(doc, scene), scene, focus)
 
 
@@ -267,15 +288,32 @@ def forge_author_plugin(key: str, source: str) -> dict[str, Any]:
     return {"key": key, "title": plugin.title, "defaults": plugin.defaults()}
 
 
+@app.tool(annotations=READ)
+def forge_audit_scene(project: str) -> dict[str, Any]:
+    """Check structure, R15 routes, lighting and estimated export budgets. Returns suggested fixes."""
+    from .ir import SceneGraph
+    from .qa import audit_scene
+
+    saved = projects.get(project)
+    scene = _scene(saved.generator, saved.settings)
+    return audit_scene(scene.graph or SceneGraph.from_legacy_scene(scene, saved.name))
+
+
+@app.resource("forge://projects/{name}/audit.json", mime_type="application/json")
+def project_audit(name: str) -> str:
+    """Read the current preflight audit for a saved project."""
+    return json.dumps(forge_audit_scene(unquote(name)), ensure_ascii=False)
+
+
 @app.tool(annotations=UPDATE)
 def forge_compile_and_export(
     project: str, resolution: Literal[256, 512, 1024, 2048, 4096] = 2048
 ) -> dict[str, Any]:
-    """Compile local meter-unit GLB meshes, a Luau interaction overlay and a budget manifest."""
+    """Export local GLB meshes, PBR textures, Luau overlay, optional lighting script and budget manifest."""
     from .compiler.export import compile_asset
 
     saved = projects.get(project)
-    scene = _plugin(saved.generator).generate(saved.settings)
+    scene = _scene(saved.generator, saved.settings)
     slug = re.sub(r"[^a-z0-9]+", "_", saved.name.lower()).strip("_") or "asset"
     slug += "_" + sha256(saved.name.encode()).hexdigest()[:8]
     return compile_asset(scene, saved.name, EXPORT_DIR / slug, resolution=resolution)
@@ -300,7 +338,7 @@ def forge_render_views(
     from .headless import render_views
 
     saved = projects.get(project)
-    scene = _plugin(saved.generator).generate(saved.settings)
+    scene = _scene(saved.generator, saved.settings)
     if saved.generator == "blueprint" and mood is None and lighting == "day":
         preset = saved.settings.get("realism", {}).get("mood")
         if preset in MOODS:
@@ -362,8 +400,47 @@ Use forge_get_schema and forge_create_blueprint to design a new building. Refine
    Use positive cut_y for a section at that elevation. On interior_sheet it sets the height above each floor, defaulting to 6.5 studs. The cuts and moods lists follow the order of views in the PNG.
 4. Check telemetry for the part budget, glazing, lights and batching risks. Opaque parts with matching shape, size, material and color in groups of three or more are instancing candidates. Verify actual draw calls in Studio.
 5. Call forge_update_project with only changed settings. Saves reload the open desktop. Set focus to false on updates to avoid switching projects. Render again and check scale, grounding, materials and silhouettes.
-6. Use export_luau to read the source. Get explicit permission before inserting anything into Roblox Studio. Use forge_delete_project only when permanent deletion is intended.
+6. Check forge_audit_scene, repair errors, and call forge_compile_and_export for the GLB, overlay, lighting and budget manifest. Use export_luau to read the classic source. Get explicit permission before inserting anything into Roblox Studio. Use forge_delete_project only when permanent deletion is intended.
 """
+
+
+@app.resource("forge://guide/architectural-playbook.md", mime_type="text/markdown")
+def playbook() -> str:
+    """Plan architecture, verify walkable routes and check export budgets."""
+    return """# Architectural playbook
+
+1. Read forge_catalog and forge_get_schema. Use a distinct project name. Sketch the street, entrances, building footprints and circulation before adding facade details. Forge uses studs with Y up. Use forge_create_blueprint for a validated plan.
+2. Give every enterable room a route to a street door. Allow 4 × 7 studs per opening, 3.5 clear on each side, and 4 × 8 for corridors. Reserve 4 studs of stair width, at least 6 of headroom, rise up to 1.2 and run of at least 1.2. Cut through the upper slab. Keep doors and landings clear of furniture.
+3. Inspect forge_render_views with exterior_sheet, interior_sheet and material_sheet. Use show_collisions and cut_y to check the walking path. Review all four sides, parapets, shadows and night lighting. Run forge_audit_scene, use forge_patch_blueprint to correct specific defects and repeat until errors are clear. Legacy parts lack semantic room data.
+4. Call forge_compile_and_export locally. Inspect the manifest. Budget 18,000 triangles per mesh, 25 MiB of texture memory for one building or 64 for a block. Use static batching for a compact landmark and hybrid for repeated district kits. Check imported mesh and texture IDs and profile in Studio. Obtain permission before upload, place edits or applying the optional lighting preset.
+"""
+
+
+@app.prompt()
+def design_landmark(brief: str = "") -> str:
+    """Design a distinctive multi-wing landmark at street and skyline scale."""
+    return f"""Use forge://guide/architectural-playbook.md. Read forge_get_schema for wing, facade and roof. Lay out a main entrance and connected secondary wing with matching story heights, a recognizable crown and a service elevation. Create the plan with forge_create_blueprint. Review day and golden hour from street and roof views, then run visual_critique_loop. Design brief follows.
+{brief}"""
+
+
+@app.prompt()
+def design_enterable_interior(project: str = "") -> str:
+    """Plan an R15 route through a building."""
+    return f"""Read forge://guide/architectural-playbook.md and the interior schema. Start at a street entry, connect the lobby to every room and reserve a stair core and matching floor cutouts. Inspect interior_sheet with show_collisions, and trace door clearance on each floor. Use forge_audit_scene and forge_patch_blueprint to resolve disconnected rooms. Project or brief follows.
+{project}"""
+
+
+@app.prompt()
+def design_city_block(brief: str = "") -> str:
+    """Lay out a mixed-use block with shared street and texture budgets."""
+    return f"""Read forge_get_schema for site and root. Use forge_create_blueprint with four to six parcels on shared roads and sidewalks. Face shop entrances to the street. Vary heights, share trim and tintable materials, and reserve transparent glazing for enterable floors. Inspect the exterior_sheet and interior_sheet. Run forge_audit_scene, patch defects, and check the export stays under 120 estimated draws and 64 MiB of textures. Brief follows.
+{brief}"""
+
+
+@app.prompt()
+def visual_critique_loop(project: str = "") -> str:
+    """Inspect exterior, interiors and materials before a local export."""
+    return f"""For project {project!r}, call forge_get_project then forge_render_views for exterior_sheet, interior_sheet and material_sheet. Compare front, back, left and right. Inspect the cutaway with show_collisions and night mood for blocked doors, stairs and dark rooms. Run forge_audit_scene. Address specific findings via forge_patch_blueprint or forge_update_project for a generator. Repeat the same views and audit. Report remaining warnings. Only compile after zero errors. Ask before changing Studio or uploading."""
 
 
 @app.resource("forge://projects/{name}/stats", mime_type="application/json")

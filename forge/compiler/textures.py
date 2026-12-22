@@ -27,6 +27,52 @@ def _png(image):
     return stream.getvalue()
 
 
+ATLASES = ("windows", "trim_sheet", "decals")
+
+
+def estimate_vram(sizes):
+    """MiB for four 8 bpp maps with mip chains."""
+    return round(sum(size**2 for size in sizes.values()) * 4 * 4 / 3 / 2**20, 3)
+
+
+def _plan(graph, keys, resolution):
+    block = sum(isinstance(b, Building) for b in graph.site.children) > 1
+    hero = next(
+        (k for k in graph.metadata.get("materials", {}).values() if k in keys),
+        "cast_concrete" if "cast_concrete" in keys else min(keys, default=None),
+    )
+    sources, sizes = {}, {}
+    for key in sorted(keys):
+        atlas = key in ATLASES or key.startswith("signage_")
+        sources[key] = min(
+            resolution, 1024 if block or atlas else resolution if key == hero else 512
+        )
+        sizes[key] = min(sources[key], 2048 if len(keys) == 1 else 1024)
+    # Prefer detail on the facade and on lettering, especially at street level.
+    while estimate_vram(sizes) > (63 if block else 25):
+        reducible = (k for k, n in sizes.items() if n > 256)
+        key = min(
+            reducible,
+            default=None,
+            key=lambda k: (
+                k == hero,
+                k.startswith("signage_"),
+                k in ATLASES,
+                -sizes[k],
+                k,
+            ),
+        )
+        if key is None:
+            break  # Report an over-budget scene even at minimum texture size.
+        sizes[key] //= 2
+    return sources, sizes, hero
+
+
+def plan_sizes(graph, keys, resolution=2048):
+    """Predict embedded dimensions without baking or writing files."""
+    return _plan(graph, keys, resolution)[1]
+
+
 class Textures:
     def __init__(self, graph, chunks, directory, resolution):
         from ..textures import decals, materials, signage, trim_sheet, windows
@@ -40,32 +86,16 @@ class Textures:
             and i.kind == "SurfaceGui"
             and "texture" in i.properties
         }
-        block = sum(isinstance(b, Building) for b in graph.site.children) > 1
         realism = graph.metadata.get("realism", {})
         keys = list(dict.fromkeys(k for c in chunks if (k := _key(c))))
         if any(k.startswith("signage_") and k not in self.signs for k in keys):
             raise ValueError("A signed panel must provide its signage descriptor")
-        hero = next(
-            (
-                key
-                for key in keys
-                if key in materials.CATALOG
-                and key in graph.metadata.get("materials", {}).values()
-            ),
-            "cast_concrete" if "cast_concrete" in keys else next(iter(keys), None),
-        )
+        self.sources, self.sizes, self.hero = _plan(graph, keys, resolution)
         directory.mkdir(parents=True, exist_ok=True)
-        self.sources = {}
         self.tiles = {}
-        self.sizes = {}
         self.cache = {}
         self.directory = directory
-        for key in keys:
-            is_atlas = key in ("windows", "trim_sheet", "decals") or key in self.signs
-            target = min(
-                resolution,
-                1024 if block or is_atlas else resolution if key == hero else 512,
-            )
+        for key, target in self.sources.items():
             if key in self.signs:
                 item = self.signs[key]
                 maps = signage.bake(
@@ -74,7 +104,7 @@ class Textures:
                     aspect=item.size[0] / item.size[1],
                     neon=item.properties.get("neon", True),
                 )
-            elif is_atlas:
+            elif key in ATLASES:
                 maps = {"windows": windows, "trim_sheet": trim_sheet, "decals": decals}[
                     key
                 ].bake(target)
@@ -92,12 +122,6 @@ class Textures:
             for suffix, image in maps.maps().items():
                 path = directory / f"{key}_{suffix}.png"
                 image.save(path, compress_level=2)
-            self.sources[key] = target
-            # Use compact mips for complex mobile models, never resize a channel alone.
-            cap = 1024 if block or key == hero or is_atlas else 512
-            if len(keys) > 8 and not block:
-                cap = 1024 if key == hero else 512 if is_atlas else 256
-            self.sizes[key] = min(target, cap) if len(keys) > 1 else min(2048, target)
 
     def images(self, key):
         size = self.sizes[key]
@@ -117,14 +141,34 @@ class Textures:
             self.cache[key, size] = images
         return self.cache[key, size]
 
-    def compact(self):
-        largest = max(self.sizes.values(), default=0)
-        if largest <= 256:
-            return False
-        for key in self.sizes:
-            if self.sizes[key] == largest:
-                self.sizes[key] //= 2
-        return True
+    def compact(self, excess):
+        """Budget the encoded maps before rebuilding geometry. Keep signage legible."""
+
+        def priority(key):
+            # Halve cheaper levels first. Protect small text and the main facade.
+            weight = (
+                4
+                if key == self.hero
+                else 3
+                if key in self.signs or key == "windows"
+                else 1
+            )
+            return self.sizes[key] / weight
+
+        changed = False
+        while excess > 0:
+            key = max(
+                (k for k, n in self.sizes.items() if n > 256),
+                key=priority,
+                default=None,
+            )
+            if key is None:
+                break
+            before = sum(map(len, self.images(key).values()))
+            self.sizes[key] //= 2
+            excess -= before - sum(map(len, self.images(key).values()))
+            changed = True
+        return changed
 
     def estimates(self):
         # Four 8 bpp compressed maps, including a full mip chain.
@@ -133,9 +177,7 @@ class Textures:
             "texture_source_sizes": self.sources,
             "embedded_sizes": self.sizes,
             "texture_directory": str(self.directory),
-            "estimated_vram_mb": round(
-                sum(size**2 for size in self.sizes.values()) * 4 * 4 / 3 / 2**20, 3
-            ),
+            "estimated_vram_mb": estimate_vram(self.sizes),
             "vram_basis": "MiB at 8 bits per texel per map, four maps with mipmaps",
         }
 

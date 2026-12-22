@@ -381,7 +381,7 @@ class _Wall:
             raise ValueError("Opening exceeds the wall span")
         if w > 9 and not custom:
             for sign in (-1, 1):
-                self._corner(sign * (w / 2 - 0.53))
+                self._corner(sign * (w / 2 - 0.57))
         for i in range(count):
             x = (i - (count - 1) / 2) * pitch
             if any(x - pitch / 2 < r and x + pitch / 2 > l for l, r in intervals):
@@ -438,11 +438,11 @@ class _Wall:
             self.box(
                 "Shadow reveal",
                 0,
-                h + 0.01,
-                0.19,
+                h + 0.045,
+                0.425,
                 w + 0.85 * self.wrap,
                 0.13,
-                0.47,
+                0.10,
                 s.accent,
                 "Metal",
             )
@@ -461,7 +461,7 @@ class _Wall:
                 "Beam fillet",
                 0,
                 h - 0.76,
-                0.34,
+                0.37,
                 w + 0.78 * self.wrap,
                 0.1,
                 0.1,
@@ -473,7 +473,7 @@ class _Wall:
             scale = (s.cornice or {}).get("height", 1.05)
             for layer, width, cy, thickness, shade, mat in [
                 ("Cornice bed", 0.55, -0.3, 0.38, s.secondary, "Concrete"),
-                ("Crown fillet", 0.72, -0.06, 0.12, s.trim, "Metal"),
+                ("Crown fillet", 0.72, -0.04, 0.12, s.trim, "Metal"),
                 ("Crown fascia", 1, 0.23, 0.43, s.primary, "Concrete"),
                 ("Crown coping", 1.06, 0.53, 0.15, s.accent, "Metal"),
             ]:
@@ -482,8 +482,8 @@ class _Wall:
                     layer,
                     0,
                     h + cy * scale,
-                    projection / 2,
-                    w + 2 * projection * self.wrap,
+                    projection / 2 + (0.04 if mat == "Metal" else 0),
+                    w + 2 * projection * self.wrap + (0.08 if mat == "Metal" else 0),
                     thickness * scale,
                     projection,
                     shade,
@@ -497,8 +497,8 @@ class _Wall:
 
     def _corner(self, x):
         s, h = self.spec, self.height
-        self.box("Corner pier", x, h / 2, 0.075, 1.06, h, 0.24, s.accent)
-        self.box("Pier arris", x, h / 2, 0.21, 0.22, h, 0.105, s.trim, "Metal")
+        self.box("Corner pier", x, h / 2, 0.10, 1.06, h, 0.24, s.accent)
+        self.box("Pier arris", x, h / 2, 0.24, 0.22, h - 0.12, 0.105, s.trim, "Metal")
         if not self.story.index:
             self.box(
                 "Opal uplight", x, h * 0.6, 0.32, 0.32, h * 0.47, 0.16, LAMP, "Neon"
@@ -513,10 +513,10 @@ class _Wall:
         self.box(
             "Fluted pier",
             x,
-            h / 2,
+            h / 2 + 0.015,
             0.14,
             width,
-            h,
+            h - 0.03,
             0.34,
             s.primary,
             role="kit_instance",
@@ -539,7 +539,7 @@ class _Wall:
             self.box(
                 "Plinth cap",
                 x,
-                s.base_plinth,
+                s.base_plinth + 0.035,
                 0.3,
                 width + 0.23,
                 0.12,
@@ -563,7 +563,7 @@ class _Wall:
                 self.box(
                     "Fin tip",
                     x + j * 0.26,
-                    h + ht - 0.045,
+                    h + ht + 0.07,
                     0.62,
                     0.22,
                     0.1,
@@ -620,7 +620,7 @@ class _Wall:
                 "Casement",
                 px,
                 y - arch / 2,
-                z + 0.135,
+                z + 0.14,
                 0.15,
                 h - arch,
                 0.19,
@@ -633,7 +633,7 @@ class _Wall:
                 "Window rail",
                 x,
                 sill + 0.075 + (h - arch - 0.15) * i / rows,
-                z + 0.13,
+                z + 0.135,
                 w - 0.28,
                 0.15,
                 0.18,
@@ -645,10 +645,10 @@ class _Wall:
                 "Transom",
                 x,
                 sill + h * 0.762,
-                z + 0.125,
+                z + 0.135,
                 w - 0.28,
                 0.14,
-                0.16,
+                0.13,
                 s.trim,
                 "Metal",
             )
@@ -670,10 +670,10 @@ class _Wall:
                 "Blind hem",
                 x,
                 sill + h * (1 - drop),
-                z - 0.08,
-                w - 0.24,
+                z - 0.09,
+                w - 0.18,
                 0.075,
-                0.08,
+                0.11,
                 IRON,
                 "Metal",
             )
@@ -691,12 +691,21 @@ class _Wall:
                 role="furniture",
             )
         if commercial and sill > 0:
-            self.box("Kickplate", x, sill / 2, 0.12, w + 0.36, sill, 0.34, STONE)
+            self.box(
+                "Kickplate",
+                x,
+                (sill - 0.2) / 2,
+                0.14,
+                w + 0.36,
+                sill - 0.2,
+                0.34,
+                STONE,
+            )
             self.box(
                 "Kick rail",
                 x,
                 sill * 0.55,
-                0.325,
+                0.3625,
                 w + 0.15,
                 0.115,
                 0.105,
@@ -713,7 +722,7 @@ class _Wall:
                 "Eyebrow edge",
                 x,
                 sill + h + 0.12,
-                p + 0.035,
+                p + 0.04,
                 w + 0.65,
                 0.14,
                 0.08,
@@ -766,14 +775,14 @@ class _Wall:
         entry = kind in ("grand_entry", "colonnade_entry", "revolving_door")
         z = -2.65 if entry else -s.reveal_depth
         for sign in (-1, 1):
-            px = x + sign * (w / 2 + 0.12)
+            px = x + sign * (w / 2 + 0.15)
             self.box(
                 "Door casing",
                 px,
-                (h - arch) / 2,
+                (h - arch) / 2 + 0.03,
                 0.135,
                 0.24,
-                h - arch,
+                h - arch - 0.06,
                 0.32,
                 s.trim,
                 "Metal",
@@ -781,12 +790,12 @@ class _Wall:
             if entry:
                 self.box(
                     "Vestibule return",
-                    px,
+                    px + sign * 0.035,
                     h / 2,
-                    z / 2,
+                    (z - 0.03) / 2,
                     0.24,
                     h,
-                    -z,
+                    -z - 0.03,
                     IRON,
                     "Metal",
                     collide=True,
@@ -804,7 +813,7 @@ class _Wall:
                 )
         if not arch:
             self.box(
-                "Door lintel", x, h + 0.14, 0.16, w + 0.85, 0.28, 0.39, s.trim, "Metal"
+                "Door lintel", x, h + 0.14, 0.195, w + 0.85, 0.28, 0.39, s.trim, "Metal"
             )
         if kind != "archway":
             sliding = kind in ("sliding_door", "garage_bay", "revolving_door")
@@ -823,9 +832,11 @@ class _Wall:
             for sign in (-1, 1):
                 self.box(
                     "Open door stile",
-                    x + sign * (w / 2 + 0.08),
+                    x
+                    + sign
+                    * (w / 2 + (0.11 if kind in ("loggia", "balcony_bay") else 0.055)),
                     h / 2,
-                    z,
+                    z - 0.115 if entry else z,
                     0.16,
                     h,
                     0.23,
@@ -858,7 +869,7 @@ class _Wall:
                         "French casing",
                         x + sign * 2.46,
                         h / 2,
-                        z + 0.11,
+                        z + 0.115,
                         0.12,
                         h,
                         0.14,
@@ -869,10 +880,10 @@ class _Wall:
                         "French rail",
                         x + sign * (w / 2 - panel / 2),
                         h * 0.74,
-                        z + 0.11,
-                        panel,
+                        z + 0.095,
+                        max(0.05, panel - 0.24),
                         0.11,
-                        0.14,
+                        0.10,
                         s.trim,
                         "Metal",
                     )
@@ -937,7 +948,7 @@ class _Wall:
             "Marquee neon",
             x,
             h + 0.76 + fascia,
-            d + 0.285,
+            d + 0.29,
             w + 0.92,
             0.11,
             0.08,
@@ -955,10 +966,10 @@ class _Wall:
                     s.trim,
                 )
         self.box(
-            "Vestibule ceiling", x, h + 0.15, -1.4, w * 0.67, 0.25, 2.8, IRON, "Metal"
+            "Vestibule ceiling", x, h + 0.17, -1.45, w * 0.67, 0.25, 2.8, IRON, "Metal"
         )
         self.box(
-            "Entry threshold", x, 0.035, 0.85, w * 0.58, 0.07, d, "BC9269", "Pavement"
+            "Entry threshold", x, 0.025, 0.85, w * 0.58, 0.09, d, "BC9269", "Pavement"
         )
         for i in (-1, 0, 1):
             self.box(
@@ -1000,7 +1011,9 @@ class _Wall:
             collide=True,
             role="kit_instance",
         )
-        self.box("Balcony fascia", x, -0.23, d, w, 0.24, 0.125, s.accent, "Metal")
+        self.box(
+            "Balcony fascia", x, -0.23, d + 0.0625, w, 0.24, 0.125, s.accent, "Metal"
+        )
         for sign in (-1, 1):
             px = x + sign * (w / 2 - 0.12)
             self.rod(

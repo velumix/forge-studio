@@ -257,8 +257,8 @@ class FloorPlan:
             )
 
         for sign in (-1, 1):
-            frame("Door jamb", sign * (width / 2 + 0.1), height / 2, 0.2, height)
-        frame("Door head", 0, height + 0.12, width + 0.4, 0.24)
+            frame("Door jamb", sign * (width / 2 + 0.13), height / 2, 0.2, height)
+        frame("Door head", 0, height + 0.15, width + 0.46, 0.24)
         if kind == "archway":
             crown = min(wall.host.size[1] - height - 0.12, width / 4)
             for side in (-1, 1):
@@ -342,10 +342,10 @@ def _rail(node, a, b, *, end_post=True):
         node.box(
             "Baluster",
             x + u * dx,
-            y + u * dy + 1.775,
+            y + u * dy + 1.76,
             z + u * dz,
             0.13,
-            3.55,
+            3.58,
             0.13,
             IRON,
             "Metal",

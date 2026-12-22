@@ -486,6 +486,7 @@ class Blueprint(Spec):
     name: str = Field(min_length=1, max_length=48)
     seed: StrictInt = Field(42, ge=0, le=999999)
     style: Style = "art_deco"
+    batch_mode: Literal["hybrid", "static"] = "hybrid"
     site_context: Literal["urban", "waterfront", "park", "campus", "studio"] = "urban"
     glass_mode: Glass = "real_glass"
     palette: dict[Slot, Color] = Field(default_factory=dict)

@@ -1,6 +1,20 @@
-# Forge Studio
+# Forge Studio 2.0
 
-Build Roblox scenes locally with Python, inspect the generated parts and Luau, and send a model to an open Studio place when you're ready.
+Design an enterable building or a streetscape using a JSON or YAML blueprint, the Python architecture SDK, or an MCP client. Inspect the floors, check walking routes, and compile a textured GLB with a separate Roblox collision and interaction overlay.
+
+![Grand Meridian Hotel in the Forge renderer at golden hour](docs/gallery/grand_meridian_hotel.png)
+
+## Explore the showcases
+
+In the desktop editor, choose **Build → New from showcase** and name the new project. The gallery creates a copy and leaves the source file untouched.
+
+| Blueprint | What to inspect |
+| --- | --- |
+| [Grand Meridian Hotel](examples/grand_meridian_hotel.forge.json) | Enter from the marquee, cross the lobby into either wing, then follow the return stairs through three guest floors. |
+| [Civic Library](examples/civic_library.forge.json) | Six columns frame the main entry. A central stair connects furnished reading rooms beneath a ribbed dome. |
+| [Vice Downtown Block](examples/vice_downtown_block.forge.json) | Four buildings share sidewalks, roads and a street corner. Enter the ground floors. The upper floors use opaque window atlases for distance detail. |
+
+[Library preview](docs/gallery/civic_library.png) · [Night street preview](docs/gallery/vice_downtown_block.png) · [Measured results and web review](docs/PHASE_6_REVIEW.md)
 
 ## Start on Windows
 
@@ -25,7 +39,7 @@ On Windows, **Close** and **Minimize** hide Forge in the notification area. Clic
 
 ## First project
 
-1. Start with **Hotel Azura** for a single Miami hotel or **Ocean Drive** for three hotels along a palm-lined boulevard. Drag to orbit, right-drag to pan, and scroll to zoom. Press **F** to reset the camera or **F11** to hide both sidebars. The person icon moves to street level. The sun or moon switches between daylight and sunset.
+1. Start with **Hotel Azura** for a single Miami hotel or **Ocean Drive** for three hotels along a palm-lined boulevard. Drag to orbit, right-drag to pan, and scroll to zoom. Press **F** to reset the camera or **F11** to hide both sidebars. The person icon moves to street level. The light button cycles three moods. Choose a specific one in **Build → Mood Selector**.
 2. Change the floors, palette or seed. **Parts** searches by name or material and sorts by column. **Luau** shows the source generated for the current model at the origin.
 3. **Ctrl+Shift+S** saves a copy. **Ctrl+S** updates the current project. **Ctrl+N** creates a project using the selected generator's defaults. Changing generator replaces the current design in memory. Undo with **Ctrl+Z** and redo with **Ctrl+Y**.
 4. Use **Save preview** for a PNG without interface controls, **Scene report** for bounds and material counts, or **Ctrl+E** for a standalone Luau file.
@@ -34,13 +48,22 @@ Projects live in `data/projects.db`. SQLite stores the generator ID, parameters,
 
 The two original Miami designs draw on [Miami Beach Art Deco architecture](https://mdpl.org/design-style/art-deco-design-style/). The default models are ready to import as [Hotel Azura](artifacts/roblox/Hotel%20Azura.rbxm) and [Ocean Drive](artifacts/roblox/Ocean%20Drive.rbxm). The same folder contains their Luau sources. The other sample projects are **Cedar Heights**, **Harbor District** and **Willow Park**.
 
+## Inspect and compile
+
+1. Use **Build → Floor Cutaway** to slice at a world height in studs. Toggle **Collision Hull Overlay** to see the walkable geometry and inspect gaps around doors. These controls affect the preview only.
+2. Run **Build → Run Architectural & Perf QA** with **Ctrl+Shift+A**. Open **Activity** to review timestamped project changes, diagnostics and suggested fixes. The twelve checks use architectural metadata when available. A legacy list of parts cannot establish room connectivity.
+3. Choose **Build → Compile & Export** with **Ctrl+Shift+E**. Forge works on a snapshot in a background thread, so editing can continue. Desktop builds stop at preflight errors. Each export has its own directory under `artifacts/exports/`. The build log includes the path. The manifest records the post-build audit, mesh counts, triangles, output paths and estimated budgets.
+4. For a local Studio import, import all listed GLBs at the origin with **Meter** units and keep mesh names intact. If there are several files, group the imported models under one Model. In Edit mode, select the imported Model and run the generated `*_Overlay.luau` once in the Command Bar. Move the assembled model only after applying the overlay. The separate `LightingPreset.luau` changes place-wide lighting and is optional. Check Studio warnings, materials, walkability and render statistics before publishing.
+
+Blueprint `batch_mode` defaults to `hybrid`, which reuses identical mesh definitions. For fewer imported instances on single landmarks, `static` combines repeated shapes and shares some finishes on small props. Authored PBR materials stay separate. Full source PNGs are in `textures/`. Embedded copies can be smaller to fit the GLB budget. The optional Python `forge.studio.publish_bundle` helper requires explicit confirmation, an Edit-mode target and a configured `FORGE_ROBLOX_API_KEY`. Ordinary builds stay on disk.
+
 ## Send a model to Studio
 
 Enable **Studio as MCP server** in Studio's Assistant settings and open a place in Edit mode. Use the refresh icon beside **Roblox MCP**. The green indicator shows a place detected on the last check. Forge opens a new local stdio session for each action. See [Roblox's connection guide](https://create.roblox.com/docs/studio/mcp) for setup.
 
 **Send to Studio** opens a review dialog. Choose the target and enter the position in studs. Select an empty location because the default origin can overlap existing geometry. **Insert model** rechecks the selected place and its mode, then builds one new anchored model in Workspace. Duplicate names receive a numeric suffix. Each folder holds at most 500 parts. Inspect Explorer before retrying a timed-out send. Forge does not automatically save or publish the place.
 
-The built-in generators create static exterior models. Exports include the structures, landscaping, materials, neon and local lights. The sky, distant skyline, added surroundings, reflections and glow in the viewport are preview effects. Use the buildings icon to hide the surrounding scenery. Your Studio place controls its lighting and environment.
+The five original generators create static exterior models. **Send to Studio** uses the classic part-based workflow. Use the compiled bundle above for textured meshes and interactive interiors. Exports include the structures, landscaping, materials, neon and local lights. The sky, distant skyline, added surroundings, reflections and glow in the viewport are preview effects. Use the buildings icon to hide the surrounding scenery. Your Studio place controls its lighting and environment.
 
 The app uses the installed Roblox launcher on Windows or the standard macOS app path. `FORGE_STUDIO_MCP` can point to a specific local StudioMCP executable.
 
@@ -76,9 +99,31 @@ def run(context):
 
 The tool receives the project name, generator ID, a copy of settings, immutable part records, a Qt parent widget and a `preview()` function that returns a QImage. See `extensions/report.py` and `extensions/snapshot.py` for examples. Long-running work should use a worker thread.
 
-## Optional MCP server for AI clients
+## MCP setup and authoring
 
-Forge can also expose its own project library to a local client. Start the stdio server through the client's configuration. Use this project's absolute path as the working directory, the project's `.venv/Scripts/python.exe` as the command and `["-m", "forge.server"]` as arguments. [forge.mcp.example.json](forge.mcp.example.json) is configured for this workspace. No global client settings are changed.
+From the checkout, preview configuration changes before choosing a client.
+
+```powershell
+uv run forge-mcp-install --client all --dry-run
+uv run python -m forge.install --client cursor
+```
+
+Supported targets are `cursor`, `vscode`, `codex`, `claude` and `all`. The installer merges a local `forge` stdio server and a marked instructions block. Codex uses `CODEX_HOME` or your home directory's `.codex` folder for its TOML config. The remaining files live in the workspace. Reload your MCP client after setup.
+
+Read `forge://guide/architectural-playbook.md` or choose a prompt such as `design_landmark`, `design_enterable_interior`, `design_city_block` or `visual_critique_loop`.
+
+| Operation | Tools |
+| --- | --- |
+| Discover and create | `forge_catalog`, `forge_get_schema`, `forge_create_blueprint` |
+| Refine a saved plan | `forge_get_project`, `forge_patch_blueprint` with RFC 6902 or semantic edits |
+| Inspect | `forge_render_views` with `exterior_sheet`, `interior_sheet` and `material_sheet` |
+| Check and export | Read `forge_audit_scene` or `forge://projects/{name}/audit.json`. Repair errors before calling `forge_compile_and_export`. Check the returned manifest audit. |
+
+Use `forge_author_plugin` only with trusted projects. Its AST checks and resource-limited worker reduce risk, but cannot guarantee isolation from hostile Python code. Set `FORGE_ALLOW_PLUGIN_AUTHORING=0` for blueprint-only authoring. Custom worker output is flattened, so use a blueprint for complete room and stair checks.
+
+### Manual setup and classic tools
+
+Forge can also expose its own project library to a local client. Start the stdio server through the client's configuration. Use this project's absolute path as the working directory, the project's `.venv/Scripts/python.exe` as the command and `["-m", "forge.server"]` as arguments. [forge.mcp.example.json](forge.mcp.example.json) shows the server entry.
 
 | Tool | Purpose |
 | --- | --- |
@@ -98,8 +143,10 @@ Use `forge_catalog`, `forge_list_projects` and `forge_get_project` for controls 
 ```powershell
 uv run python -m pytest -q
 uv run ruff check .
+uv run python -m tests.benchmark_v2
+uv run python -m tests.live_sync
 uv run python -m tests.preview
 uv run python -m tests.tray
 ```
 
-The tests use temporary project databases. Set `FORGE_LUNE` to an absolute Lune executable path to include five optional Luau execution tests against local Roblox objects. Run `uv run python -m tests.package_models` with Lune to rebuild the two Miami exports and verify the saved binaries. The preview check opens the app briefly and writes images to `artifacts/previews/`. Pass `--connect` to include read-only Studio discovery. The tray check needs a desktop with a working system tray and tests reopening Forge from a second process.
+The tests use temporary project databases. Set `FORGE_LUNE` to an absolute Lune executable path to include optional Luau execution tests against local Roblox objects. Run `uv run python -m tests.package_models` with Lune to rebuild the two Miami exports and verify the saved binaries. The preview check opens the app briefly and writes images to `artifacts/previews/`. Pass `--connect` to include read-only Studio discovery. The tray check needs a desktop with a working system tray and tests reopening Forge from a second process.

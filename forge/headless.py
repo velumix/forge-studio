@@ -157,6 +157,8 @@ def _draw(
                 name = "custom" if isinstance(camera, tuple) else camera
                 name = "hero" if name in ("sunset", "night") else name
                 title = f"LEVEL {i + 1:02}" if interior else name.upper()
+                if interior and focus and not any(story.enterable for story in focus):
+                    title += "    SHELL ONLY"
                 height_note = f"    Y {view.cut_y:g}" if view.cut_y > 0 else ""
                 label = f"{title}{height_note}    {moods[i].replace('_', ' ').title()}"
                 if draw.textlength(label, font=font) > w - 16:

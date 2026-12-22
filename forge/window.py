@@ -4,9 +4,11 @@ import asyncio
 import re
 import sqlite3
 from contextlib import closing
+from copy import deepcopy
 from datetime import datetime
 from importlib import import_module
 from pathlib import Path
+from tempfile import mkdtemp
 from time import monotonic, perf_counter
 
 from PySide6.QtCore import QSignalBlocker, QSize, Qt, QThread, QTimer
@@ -52,6 +54,53 @@ class StudioTask(QThread):
             self.result = asyncio.run(studio.request(self.target, self.code))
         except Exception as exc:  # noqa: BLE001 - Transport failures cross a thread boundary.
             self.error = studio.error_text(exc)
+
+
+class BuildTask(QThread):
+    """Compile or audit a snapshot while the viewport remains interactive."""
+
+    def __init__(self, window, export):
+        super().__init__(window)
+        self.export = export
+        self.name, self.mood = window.name, window.view.mood
+        self.params = deepcopy(window.params)
+        self.plugin = window.plugins[window.kind]
+        self.messages = []
+
+    def run(self):
+        try:
+            from .ir import SceneGraph
+            from .qa import audit_scene
+
+            scene = self.plugin.generate(self.params)
+            graph = scene.graph or SceneGraph.from_legacy_scene(scene, self.name)
+            qa = audit_scene(graph)
+            if self.export and qa["passed"]:
+                from .compiler.export import compile_asset
+
+                root = core.ROOT / "artifacts" / "exports"
+                root.mkdir(parents=True, exist_ok=True)
+                slug = re.sub("[^a-z0-9]+", "_", self.name.lower()).strip("_")
+                folder = mkdtemp(prefix=(slug or "asset") + "_", dir=root)
+                report = compile_asset(graph, self.name, folder, mood=self.mood)
+                qa = report["audit"]
+                self.messages.append(
+                    f"Exported {report['mesh_nodes']} mesh nodes and overlay to {folder}"
+                )
+            elif self.export:
+                self.messages.append("Export paused. Resolve QA errors first.")
+            for item in qa["errors"] + qa["warnings"]:
+                self.messages.append(
+                    f"{item['code']} · {item['node']} · {item['message']} {item['suggested_patch']}"
+                )
+            stats = qa["metrics"]
+            self.messages.append(
+                f"{self.name} · QA {qa['score']}/100 · {len(qa['errors'])} errors, "
+                f"{len(qa['warnings'])} warnings · ~{stats['estimated_draw_calls']} draws · "
+                f"~{stats['estimated_vram_mb']:g} MiB textures"
+            )
+        except Exception as exc:  # noqa: BLE001 - Send worker failures to the activity feed.
+            self.messages.append(f"Build failed for {self.name} · {exc}")
 
 
 def seed_library(plugins):
@@ -109,6 +158,7 @@ class Window(QMainWindow):
         self.past, self.future = [], []
         self.job = None
         self.tray = None
+        self.build_job = None
         self.exiting = False
         self.studios = []
         self.mcp_error = ""
@@ -170,6 +220,8 @@ class Window(QMainWindow):
             ("Ctrl+Y", self.redo),
             ("Ctrl+Shift+Z", self.redo),
             ("Ctrl+E", self.export),
+            ("Ctrl+Shift+E", lambda: self.build(True)),
+            ("Ctrl+Shift+A", lambda: self.build(False)),
             ("Ctrl+R", self.reload_tools),
             ("Ctrl+Q", self.quit_editor),
             ("F", self.view.home),
@@ -213,6 +265,43 @@ class Window(QMainWindow):
         self.save_btn = btn("floppy-disk", "Save", "Save project  ·  Ctrl+S", "flat")
         self.save_btn.clicked.connect(self.save)
         row.addWidget(self.save_btn)
+        self.build_btn = btn(
+            "cube", "Build", "Run QA or compile an asset bundle", "outline", 17, TEXT
+        )
+        self.build_menu = QMenu(self)
+        self.qa_action = self.build_menu.addAction(
+            "Run Architectural && Perf QA    Ctrl+Shift+A"
+        )
+        self.qa_action.triggered.connect(lambda: self.build(False))
+        self.compile_action = self.build_menu.addAction(
+            "Compile && Export (.glb + PBR + Overlay)    Ctrl+Shift+E"
+        )
+        self.compile_action.triggered.connect(lambda: self.build(True))
+        moods = self.build_menu.addMenu("Mood Selector")
+        self.mood_actions = {}
+        for mood in MOODS:
+            action = moods.addAction(mood.replace("_", " ").title())
+            action.setCheckable(True)
+            action.triggered.connect(lambda checked, key=mood: self.set_mood(key))
+            self.mood_actions[mood] = action
+        self.build_menu.addAction("Floor Cutaway").triggered.connect(self.section_menu)
+        self.build_menu.addAction("Collision Hull Overlay").triggered.connect(
+            lambda: self.hulls.toggle()
+        )
+        self.build_menu.addSeparator()
+        gallery = self.build_menu.addMenu("New from showcase")
+        for path in sorted((core.ROOT / "examples").glob("*.forge.json")):
+            title = path.name.removesuffix(".forge.json").replace("_", " ").title()
+            gallery.addAction(title).triggered.connect(
+                lambda checked, source=path: self.showcase(source)
+            )
+        self.build_menu.addAction("AI Activity Feed").triggered.connect(self.show_log)
+        self.build_btn.clicked.connect(
+            lambda: self.build_menu.popup(
+                self.build_btn.mapToGlobal(self.build_btn.rect().bottomLeft())
+            )
+        )
+        row.addWidget(self.build_btn)
         exp = btn(
             "download-simple",
             "Export",
@@ -234,6 +323,40 @@ class Window(QMainWindow):
         self.send.clicked.connect(self.review)
         row.addWidget(self.send)
         return bar
+
+    def showcase(self, path):
+        if not self.maybe_save():
+            return
+        try:
+            doc = blueprint.read_file(path)
+            name, accepted = QInputDialog.getText(
+                self, "New from showcase", "Project name", text=doc["name"]
+            )
+            if accepted:
+                self.store_as(name.strip(), doc, kind="blueprint")
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Cannot open showcase", str(exc))
+
+    def build(self, export):
+        if self.build_job or not self.flush():
+            return
+        self.qa_action.setEnabled(False)
+        self.compile_action.setEnabled(False)
+        self.log(("Compiling " if export else "Auditing ") + self.name)
+        self.build_job = BuildTask(self, export)
+        self.build_job.finished.connect(self.build_completed)
+        self.build_job.start()
+
+    def build_completed(self):
+        task = self.build_job
+        self.build_job = None
+        self.qa_action.setEnabled(True)
+        self.compile_action.setEnabled(True)
+        for message in task.messages:
+            self.log(message)
+        task.deleteLater()
+        if self.isVisible() and not QApplication.activeModalWidget():
+            self.show_log()
 
     def project_menu(self):
         m = QMenu(self)
@@ -475,7 +598,7 @@ class Window(QMainWindow):
         self.sun.setCheckable(True)
         self.sun.clicked.connect(self.cycle_mood)
         row.addWidget(self.sun)
-        self.cut_btn = btn("scissors", tip="Section height  ·  Preview only")
+        self.cut_btn = btn("scissors", tip="Floor Cutaway  ·  Preview only")
         self.cut_btn.setCheckable(True)
         self.cut_btn.clicked.connect(self.section_menu)
         row.addWidget(self.cut_btn)
@@ -503,7 +626,9 @@ class Window(QMainWindow):
         self.grid.setChecked(False)
         self.grid.toggled.connect(self.toggle_grid)
         row.addWidget(self.grid)
-        self.hulls = btn("cube", tip="Highlight walkable collision geometry")
+        self.hulls = btn(
+            "cube", tip="Collision Hull Overlay  ·  Highlight walkable geometry"
+        )
         self.hulls.setCheckable(True)
         self.hulls.toggled.connect(self.toggle_hulls)
         row.addWidget(self.hulls)
@@ -551,7 +676,11 @@ class Window(QMainWindow):
         bar, row = box(True, (12, 0, 17, 0), 9, "footer")
         bar.setFixedHeight(35)
         self.history_btn = btn(
-            "terminal-window", "Activity", "Show session activity", "flat", 16
+            "terminal-window",
+            "Activity",
+            "AI Activity Feed and session history",
+            "flat",
+            16,
         )
         self.history_btn.clicked.connect(self.show_log)
         row.addWidget(self.history_btn)
@@ -623,6 +752,8 @@ class Window(QMainWindow):
 
     def set_mood(self, mood):
         self.view.mood = mood
+        for key, action in self.mood_actions.items():
+            action.setChecked(key == mood)
         self.sun.setChecked(self.view.evening)
         self.sun.setIcon(icon(("sun", "sun-horizon", "cloud-rain")[MOODS.index(mood)]))
         self.sun.setToolTip(mood.replace("_", " ").title() + "  ·  Cycle lighting mood")
@@ -635,7 +766,7 @@ class Window(QMainWindow):
 
     def set_section(self, height):
         self.cut_btn.setChecked(height > 0)
-        title = f"Section at {height:g} studs" if height > 0 else "Section height"
+        title = f"Section at {height:g} studs" if height > 0 else "Floor Cutaway"
         self.cut_btn.setToolTip(title + "  ·  Preview only")
         self.view.set_cut_y(height)
         with QSignalBlocker(self.cut_slider):
@@ -676,6 +807,9 @@ class Window(QMainWindow):
 
     def handle_command(self, payload):
         cmd = payload["cmd"]
+        if cmd != "ping":
+            detail = payload.get("name", payload.get("plugin", ""))
+            self.log(f"MCP · {cmd.replace('_', ' ')} {detail}".strip())
         if cmd == "set_view":
             if "cut_y" in payload:
                 self.cut_height.setValue(max(0, payload["cut_y"] or 0))
@@ -815,9 +949,9 @@ class Window(QMainWindow):
         if name is not None:
             self.store_as(name, self.params)
 
-    def store_as(self, name, params):
+    def store_as(self, name, params, *, kind=None):
         try:
-            core.save(name, self.kind, params)
+            core.save(name, kind or self.kind, params)
         except sqlite3.IntegrityError:
             QMessageBox.warning(self, "Name in use", "Choose a different project name.")
             return
@@ -997,12 +1131,13 @@ class Window(QMainWindow):
 
     def show_log(self):
         win = QDialog(self)
-        win.setWindowTitle("Session activity")
+        win.setWindowTitle("AI Activity Feed  ·  Session history")
         win.resize(580, 350)
         layout = QVBoxLayout(win)
         history = QPlainTextEdit()
         history.setReadOnly(True)
         history.setPlainText("\n".join(self.entries))
+        history.verticalScrollBar().setValue(history.verticalScrollBar().maximum())
         layout.addWidget(history)
         win.exec()
 
@@ -1126,6 +1261,10 @@ class Window(QMainWindow):
         self.run_job(StudioTask(target, source))
 
     def closeEvent(self, event):
+        if self.build_job:
+            event.ignore()
+            self.log("Wait for the current build to finish before quitting")
+            return
         if self.job and self.job.target is not None:
             event.ignore()
             self.log("Waiting for Studio to confirm the insertion")

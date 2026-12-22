@@ -134,18 +134,19 @@ This roadmap breaks the transformation of **Forge Studio** into **6 clean, testa
 ## Phase 6 — Automated Architectural QA, City-Scale Composition & Polish
 **Goal:** Ensure AI can deliver complex buildings and entire city districts reliably on the first try with zero geometry bugs.
 
-- [ ] **Automated Architectural QA Auditor (`forge/qa/`)**:
+- [x] **Automated Architectural QA Auditor (`forge/qa/`)**:
   - **Walkability Check**: Verify every enterable door (`>= 4×7` studs), hallway (`>= 4×8` studs), and staircase (`step_rise <= 1.2`, `step_run >= 1.2`, `headroom >= 6.0` studs) against Roblox R15 avatar bounds.
   - **Geometry Hygiene**: Detect floating ungrounded structures, coplanar z-fighting overlaps, inter-room furniture/wall clipping, unenclosed exterior shells, and triangle/part budget overruns.
   - Return structured, patch-ready diagnostics directly to the AI via `audit_scene`.
-- [ ] **City-Scale & Campus Composition**:
+- [x] **City-Scale & Campus Composition**:
   - Multi-building parcel layouts, shared road/sidewalk networks, automatic building-to-street alignment, and instanced foliage/props with LOD/distance budgets.
-- [ ] **Desktop UX & Extension Polish**:
+- [x] **Desktop UX & Extension Polish**:
   - Add **"Compile & Export (.glb + PBR)"**, **"Preview Collision Hulls"**, **"Floor Cutaway"**, and **"AI Activity Feed"** controls directly in Forge Studio's UI.
-  - Ship a one-command MCP installer CLI (`uv run forge-mcp-install --client cursor|vscode|codex`) and showcase Blueprint gallery (`Grand Civic Library`, `Hotel Azura Enterable v2`, `Downtown Mixed-Use Block`).
+  - Ship a one-command MCP installer CLI (`uv run forge-mcp-install --client cursor|vscode|codex`) and showcase Blueprint gallery (`Civic Library`, `Grand Meridian Hotel`, `Vice Downtown Block`).
 - **Exit Gate:** End-to-end automated benchmark: an AI client builds a multi-wing enterable landmark + streetscape via MCP, passes `audit_scene` with `0 errors`, compiles to `< 30` PBR-textured `MeshPart`s + walkable collision hulls, and renders clean day/sunset/cutaway proof sheets.
 
 ---
 
-## Recommended Next Action After Repo Creation
-Start immediately on **Phase 1 (Visual Closed-Loop MCP + Live Desktop Sync)** — it is low-risk, touches a small surface area (`forge/headless.py`, `forge/server.py`, `forge/desktop.py`, `forge/window.py`), and immediately gives Cursor/VS Code/Codex **real visual feedback** so every subsequent phase (SDK, Blueprints, Mesh Compiler, PBR Textures) can be visually tested by AI as we build it!
+## Forge Studio 2.0.0 verification
+
+All six implementation phases are complete. The [release review](PHASE_6_REVIEW.md) records the local benchmark, image inspection, performance assumptions and remaining Roblox Studio checks. Reproduce the benchmark with `uv run python -m tests.benchmark_v2`. It leaves the project database and live Studio places untouched.
