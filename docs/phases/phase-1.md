@@ -9,7 +9,7 @@
 ## Copy-Pasteable Agent Prompt
 
 ```markdown
-You are implementing **Phase 1** of **Forge Studio v2** in `c:\Users\c0dec\OneDrive\Desktop\PythonCode` (`velumix/forge-studio`).
+You are implementing **Phase 1** of **Forge Studio v2** (`velumix/forge-studio`).
 
 ### 1. Read the Specs & Existing Files First
 Read:
