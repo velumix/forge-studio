@@ -159,7 +159,8 @@
                 "bay_type": "storefront",
                 "marquee": {
                   "depth": 5.5,
-                  "width": 18
+                  "width": 18,
+                  "profile": "streamline"
                 }
               },
               "interior": {
@@ -241,7 +242,27 @@
                 "layout": {
                   "id": "salon",
                   "program": "lounge",
-                  "furnish": true
+                  "furnish": true,
+                  "furniture": [
+                    {
+                      "preset": "bar",
+                      "wall": "north",
+                      "offset": 5
+                    },
+                    {
+                      "preset": "sofa",
+                      "wall": "east"
+                    },
+                    {
+                      "preset": "sofa",
+                      "wall": "west"
+                    },
+                    {
+                      "preset": "cafe_table",
+                      "wall": "south",
+                      "offset": 10
+                    }
+                  ]
                 },
                 "ceiling_lights": "auto_grid"
               }
@@ -308,13 +329,54 @@
                 "marquee": {
                   "depth": 5.5,
                   "width": 18
+                },
+                "north": {
+                  "bay_type": "solid",
+                  "pattern": [
+                    "solid"
+                  ]
                 }
               },
               "interior": {
                 "layout": {
                   "id": "salon",
-                  "program": "cafe",
-                  "furnish": true
+                  "program": "arcade",
+                  "furnish": true,
+                  "furniture": [
+                    {
+                      "preset": "arcade",
+                      "wall": "north",
+                      "offset": -3.5
+                    },
+                    {
+                      "preset": "arcade",
+                      "wall": "north",
+                      "offset": 0
+                    },
+                    {
+                      "preset": "arcade",
+                      "wall": "north",
+                      "offset": 3.5
+                    },
+                    {
+                      "preset": "arcade",
+                      "wall": "north",
+                      "offset": 7
+                    },
+                    {
+                      "preset": "arcade",
+                      "wall": "north",
+                      "offset": 10.5
+                    },
+                    {
+                      "preset": "bar",
+                      "wall": "east"
+                    },
+                    {
+                      "preset": "sofa",
+                      "wall": "west"
+                    }
+                  ]
                 },
                 "ceiling_lights": "auto_grid"
               }
@@ -423,7 +485,9 @@
     "rooftop_greebles": "minimal",
     "street_dressing": "standard",
     "decals": true,
-    "back_alley_detail": true
+    "back_alley_detail": true,
+    "exterior_bevels": true,
+    "interior_fitout": true
   },
   "lighting": {
     "default_time": "night"

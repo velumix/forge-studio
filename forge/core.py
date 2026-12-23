@@ -39,6 +39,8 @@ class Part:
     triangles: tuple = ()
     material_id: str = ""
     preview_only: bool = False
+    spray_cell: int | None = None
+    print_cell: int | None = None
 
 
 def is_light(part):
@@ -246,6 +248,15 @@ def connect() -> sqlite3.Connection:
     con.execute(
         "CREATE TABLE IF NOT EXISTS blueprint_history (id INTEGER PRIMARY KEY, "
         "name TEXT COLLATE NOCASE NOT NULL, document TEXT NOT NULL)"
+    )
+    con.execute(
+        "CREATE TABLE IF NOT EXISTS project_checkpoints ("
+        "project TEXT COLLATE NOCASE NOT NULL, "
+        "label TEXT COLLATE NOCASE NOT NULL, "
+        "generator TEXT NOT NULL, "
+        "settings TEXT NOT NULL, "
+        "created REAL NOT NULL, "
+        "PRIMARY KEY(project, label))"
     )
     return con
 

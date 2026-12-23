@@ -41,9 +41,16 @@ class Snapshot:
     def scene(self):
         parts = []
         for row in _ROW.iter_unpack(self.records):
-            name, color, material, shape, triangles, material_id, preview_only = (
-                self.styles[row[0]]
-            )
+            (
+                name,
+                color,
+                material,
+                shape,
+                triangles,
+                material_id,
+                preview_only,
+                *cells,
+            ) = self.styles[row[0]]
             parts.append(
                 core.Part(
                     name,
@@ -57,6 +64,7 @@ class Snapshot:
                     tuple(map(tuple, triangles)),
                     material_id,
                     preview_only,
+                    *cells,
                 )
             )
         return core.Scene(
@@ -79,6 +87,8 @@ def encode(scene, kind):
             part.material_id,
             part.preview_only,
         )
+        if part.spray_cell is not None or part.print_cell is not None:
+            style += (part.spray_cell, part.print_cell)
         index = styles.setdefault(style, len(styles))
         _ROW.pack_into(
             records,
@@ -126,6 +136,13 @@ def decode(blob):
         styles, groups, site, count, floors, hulls, lamps, ids, seed, realism, signs = (
             meta
         )
+        # Pre-atlas snapshots lack the cell IDs needed to repack overlays.
+        # Let the desktop regenerate those scenes, keeping ordinary caches valid.
+        if any(
+            len(style) == 7 and (style[5] or style[2]) in ("print_atlas", "spray_atlas")
+            for style in styles
+        ):
+            return None
         for group in groups:
             if isinstance(group[0], list):
                 group[0] = tuple(map(tuple, group[0]))

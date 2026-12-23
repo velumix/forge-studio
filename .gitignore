@@ -5,9 +5,19 @@ __pycache__/
 .ruff_cache/
 *.db*
 *.png
+!forge/textures/arcade/*.png
 !docs/gallery/*.png
 *.log
 artifacts/exports/
 artifacts/renders/
+artifacts/foliage/
+artifacts/botanical/
+artifacts/atelier/
+artifacts/size-proof/
+artifacts/*.zip
 data/texture_cache/
+data/materials/
+.cursor/mcp.json
+.vscode/mcp.json
+.mcp.json
 

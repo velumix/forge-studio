@@ -52,12 +52,24 @@ def test_shared_avenue_and_occupied_shopfronts():
     assert len(set(fronts)) == 1
     chunks = list(build_chunks(graph))
     assert len(chunks) < 120
+    assert sum(max(1, len(c.instances)) for c in chunks) < 120
     assert sum(c.layer == "Glass" for c in chunks) <= 4
     assert all(len(c.faces) <= 18000 for c in chunks)
 
 
 def test_asymmetric_wings_have_shared_openings_and_furnished_suites():
     graph = showcase("grand_meridian_hotel")
+    for name in ("Arch molding", "Vault rib"):
+        beads = [v for v in graph.volumes() if v.name == name]
+        assert beads and all(v.shape == "SweptProfile" for v in beads)
+    profiles = {v.name for v in graph.volumes() if v.shape == "BeveledBox"}
+    assert {
+        "Countertop",
+        "Door casing",
+        "Stepped crown",
+        "Projecting sill",
+        "Cornice",
+    } <= profiles
     hotel = next(n for n in graph.nodes() if isinstance(n, Building))
     tower = hotel.wings["tower"]
     assert all(s.enterable for s in tower.stories)
@@ -93,6 +105,16 @@ def test_civic_colonnade_and_occupied_reading_rooms():
     elements = Counter(v.name for v in graph.volumes())
     assert elements["Column"] == 6 and elements["Tympanum"] == 2
     assert elements["Dome rib"] and elements["Open folio"]
+    assert (
+        elements["Fanlight arch"]
+        and elements["Fanlight muntin"] == 5 * elements["Fanlight arch"]
+    )
+    assert elements["Dome drum"] == 1
+    for v in graph.volumes():
+        if v.name in ("Column", "Dome drum", "Echinus"):
+            assert v.shape == "Revolved"
+        if v.name == "Column":
+            assert v.material_id == "travertine"
     rooms = [
         r for r in graph.nodes() if isinstance(r, Room) and r.program == "reading_room"
     ]

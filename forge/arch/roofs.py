@@ -2,10 +2,12 @@
 
 from dataclasses import dataclass
 from itertools import pairwise
-from math import atan2, ceil, cos, degrees, hypot, isfinite, pi, sin
+from math import acos, atan2, ceil, cos, degrees, hypot, isfinite, pi, sin
 
 from shapely import Polygon, box, prepare
 
+from ..bevel import Bevel
+from ..solids import arch_bead
 from .footprint import edges
 from .site import BRASS, IRON, STONE, TEAL, _Kit
 
@@ -198,9 +200,11 @@ def _parapet(node, fp, y, spec):
 
 def _crown(k, spec, w, d):
     top = spec.height
+    detailed = k.node.metadata.get("exterior_bevels")
     for i in range(spec.tiers):
         ratio = 1 - 0.61 * i / spec.tiers
         span, depth = w * ratio, d * ratio
+        radius = min(0.77, span * 0.14, depth * 0.22) if detailed else 0
         k.box(
             "Stepped crown",
             0,
@@ -212,6 +216,7 @@ def _crown(k, spec, w, d):
             spec.color,
             "Concrete",
             role="roof",
+            bevel=Bevel(radius, "y", segments=5) if detailed else None,
         )
         k.box(
             "Crown stringcourse",
@@ -222,14 +227,25 @@ def _crown(k, spec, w, d):
             0.32,
             depth + 0.38,
             TEAL,
+            bevel=Bevel(radius + 0.19, "y", segments=5) if detailed else None,
         )
-        k.box("Crown coping", 0, top + 2.33, 0, span + 0.33, 0.09, depth + 0.25, BRASS)
+        k.box(
+            "Crown coping",
+            0,
+            top + 2.33,
+            0,
+            span + 0.33,
+            0.09,
+            depth + 0.25,
+            BRASS,
+            bevel=Bevel(radius + 0.125, "y", segments=5) if detailed else None,
+        )
         k.box(
             "Neon crown line",
             0,
             top + 2.15,
             depth / 2 + 0.23,
-            span + 0.39,
+            span - 2 * radius if detailed else span + 0.39,
             0.13,
             0.11,
             "5DFFEE",
@@ -430,6 +446,9 @@ def _equipment(node, fp, y, spec):
                 spec.color,
                 "Concrete",
                 role="roof",
+                bevel=Bevel(min(0.77, w * 0.14, d * 0.22), "y", segments=5)
+                if node.metadata.get("exterior_bevels")
+                else None,
             )
             _crown(k, spec, w, d)
     if spec.pergola and (k := place(15.5, 10.6, (x1 - 10, z1 - 8))):
@@ -612,16 +631,11 @@ def _vault(node, fp, y, spec):
     )
     for j in range(ceil(fp.width / 10) + 1):
         x = x0 + j * fp.width / ceil(fp.width / 10)
-        for (a, b), (u, v) in pairwise(profile):
-            node.rod(
-                "Vault rib",
-                (x, y + b, zc + a),
-                (x, y + v, zc + u),
-                0.16,
-                BRASS,
-                role="trim",
-                instance_key="Vault rib",
+        node.add(
+            arch_bead(
+                "Vault rib", (x, y, zc), fp.depth / 2, spec.height, 0.08, BRASS, yaw=-90
             )
+        )
 
 
 def _dome(node, fp, y, spec):
@@ -629,37 +643,55 @@ def _dome(node, fp, y, spec):
     radius = min(fp.width, fp.depth) * 0.49
     h = spec.height
     k = _Kit(node, x, y, z)
-    for i in range(20):
-        a, b = i * pi / 40, (i + 1) * pi / 40
-        low, high = h * sin(a), h * sin(b)
-        node.box(
+    diameter = min(4, radius * 0.42)
+    detailed = node.metadata.get("exterior_bevels")
+    if detailed:
+        # The copper skin and its ribs follow the same elliptical section.
+        # End the flat cap beneath the lantern instead of pinching at a pole.
+        limit = acos(diameter * 0.34 / radius if spec.lantern else 0.012)
+        angles = [limit * i / 20 for i in range(21)]
+        section = [(radius * cos(a), h * sin(a) / sin(limit)) for a in angles]
+        node.revolve(
             "Dome drum",
-            x,
-            y + (low + high) / 2,
-            z,
-            high - low,
-            2 * radius * cos(a),
-            2 * radius * cos(a),
+            (x, y, z),
+            section,
             spec.color,
             "Metal",
-            rotation=(0, 0, 90),
-            shape="Cylinder",
+            segments=64,
             role="roof",
             material_id=spec.material,
         )
+    else:
+        for i in range(20):
+            a, b = i * pi / 40, (i + 1) * pi / 40
+            low, high = h * sin(a), h * sin(b)
+            node.box(
+                "Dome drum",
+                x,
+                y + (low + high) / 2,
+                z,
+                high - low,
+                2 * radius * cos(a),
+                2 * radius * cos(a),
+                spec.color,
+                "Metal",
+                rotation=(0, 0, 90),
+                shape="Cylinder",
+                role="roof",
+                material_id=spec.material,
+            )
+        section = [(radius * cos(j * pi / 20), h * sin(j * pi / 20)) for j in range(11)]
     for i in range(8):
         rib = k.at(0, 0, 0, i * 45)
-        for j in range(10):
-            a, b = j * pi / 20, (j + 1) * pi / 20
+        for a, b in pairwise(section):
             rib.rod(
                 "Dome rib",
-                (radius * cos(a), h * sin(a), 0),
-                (radius * cos(b), h * sin(b), 0),
+                (*a, 0),
+                (*b, 0),
                 0.21,
                 BRASS,
             )
     if spec.lantern:
-        diameter = min(4, radius * 0.42)
         k.round("Lantern", 0, h + 1.5, 0, diameter, 3, "93ADAF", "Glass")
         k.round("Lantern cornice", 0, h + 3.2, 0, diameter + 0.6, 0.45, BRASS)
         for i in range(8):

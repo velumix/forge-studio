@@ -46,6 +46,9 @@ def test_showcase(slug, tmp_path):
         prim = mesh.primitives[0]
         points = array(glb, prim.attributes.POSITION)
         faces = array(glb, prim.indices).reshape(-1, 3)
+        # Importers can silently discard coincident faces using the same
+        # indices, even in a mesh with perfectly balanced edge counts.
+        assert len(np.unique(np.sort(faces, axis=1), axis=0)) == len(faces)
         inverse = np.unique(points, axis=0, return_inverse=True)[1].reshape(-1)
         a = inverse[faces].astype("i8")
         b = np.roll(a, 1, axis=1)

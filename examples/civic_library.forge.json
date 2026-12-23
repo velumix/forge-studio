@@ -12,7 +12,7 @@
     "accent": "385456",
     "trim": "9A7248",
     "roof": "50837C",
-    "interior_floor": "DFCCAD"
+    "interior_floor": "A5734C"
   },
   "materials": {
     "primary": "ashlar_limestone",
@@ -161,6 +161,10 @@
                             },
                             {
                               "preset": "bookcase",
+                              "wall": "east"
+                            },
+                            {
+                              "preset": "bookcase",
                               "wall": "east",
                               "offset": 8
                             },
@@ -188,6 +192,10 @@
                               "preset": "bookcase",
                               "wall": "west",
                               "offset": -8
+                            },
+                            {
+                              "preset": "bookcase",
+                              "wall": "west"
                             },
                             {
                               "preset": "bookcase",
@@ -267,6 +275,10 @@
                             },
                             {
                               "preset": "bookcase",
+                              "wall": "east"
+                            },
+                            {
+                              "preset": "bookcase",
                               "wall": "east",
                               "offset": 8
                             },
@@ -297,6 +309,10 @@
                             },
                             {
                               "preset": "bookcase",
+                              "wall": "west"
+                            },
+                            {
+                              "preset": "bookcase",
                               "wall": "west",
                               "offset": 8
                             },
@@ -321,7 +337,27 @@
                     }
                   ]
                 },
-                "ceiling_lights": "auto_grid"
+                "ceiling_lights": "auto_grid",
+                "connections": [
+                  {
+                    "from": "reference",
+                    "to": "periodicals",
+                    "type": "door",
+                    "width": 4.5
+                  },
+                  {
+                    "from": "reference",
+                    "to": "grand_stair",
+                    "type": "open_casing",
+                    "width": 16
+                  },
+                  {
+                    "from": "reference",
+                    "to": "archives",
+                    "type": "door",
+                    "width": 4.5
+                  }
+                ]
               }
             }
           ],
@@ -353,6 +389,8 @@
     "weathering": 0.37,
     "wetness": 0.05,
     "street_dressing": "none",
-    "decals": true
+    "decals": true,
+    "exterior_bevels": true,
+    "interior_fitout": true
   }
 }

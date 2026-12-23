@@ -31,10 +31,17 @@ from PySide6.QtWidgets import (
     QWidgetAction,
 )
 
-from . import blueprint, core, studio
+from . import blueprint, core, modeler, studio, world
 from .addons import reload_addons
 from .moods import MOODS
-from .panels import CodePane, Inspector, PartsPane, SendDialog
+from .panels import (
+    CodePane,
+    CommandPalette,
+    Inspector,
+    PartsPane,
+    PublishDialog,
+    SendDialog,
+)
 from .preview_cache import Snapshot
 from .theme import DIM, ORANGE, TEXT, box, btn, icon, label, mark, rule, symbol
 from .view import defaults
@@ -66,6 +73,12 @@ class BuildTask(QThread):
         self.params = deepcopy(window.params)
         self.plugin = window.plugins[window.kind]
         self.messages = []
+        self.export_folder = None
+        self.mesh_nodes = 0
+        self.qa_passed = False
+        self.qa_report = None
+        self.failed = False
+        self.summary = ""
 
     def run(self):
         try:
@@ -84,23 +97,92 @@ class BuildTask(QThread):
                 folder = mkdtemp(prefix=(slug or "asset") + "_", dir=root)
                 report = compile_asset(graph, self.name, folder, mood=self.mood)
                 qa = report["audit"]
+                self.export_folder = folder
+                self.mesh_nodes = report["mesh_nodes"]
                 self.messages.append(
                     f"Exported {report['mesh_nodes']} mesh nodes and overlay to {folder}"
                 )
             elif self.export:
                 self.messages.append("Export paused. Resolve QA errors first.")
+            self.qa_report = qa
+            self.qa_passed = bool(qa["passed"])
             for item in qa["errors"] + qa["warnings"]:
                 self.messages.append(
                     f"{item['code']} · {item['node']} · {item['message']} {item['suggested_patch']}"
                 )
             stats = qa["metrics"]
-            self.messages.append(
-                f"{self.name} · QA {qa['score']}/100 · {len(qa['errors'])} errors, "
+            self.summary = (
+                f"QA {qa['score']}/100 · {len(qa['errors'])} errors, "
                 f"{len(qa['warnings'])} warnings · ~{stats['estimated_draw_calls']} draws · "
                 f"~{stats['estimated_vram_mb']:g} MiB textures"
             )
+            self.messages.append(f"{self.name} · {self.summary}")
         except Exception as exc:  # noqa: BLE001 - Send worker failures to the activity feed.
+            self.failed = True
+            self.summary = str(exc)
             self.messages.append(f"Build failed for {self.name} · {exc}")
+
+
+class PublishTask(QThread):
+    """Audit, compile PBR GLB, upload to Open Cloud, and spawn + overlay in Studio."""
+
+    def __init__(self, window, target, creator_id, *, group, api_key, resolution, position):
+        super().__init__(window)
+        self.target = target
+        self.creator_id = creator_id
+        self.group = group
+        self.api_key = api_key
+        self.resolution = resolution
+        self.position = position
+        self.name = window.name
+        self.mood = window.view.mood
+        self.params = deepcopy(window.params)
+        self.plugin = window.plugins[window.kind]
+        self.result = None
+        self.error = None
+        self.qa_report = None
+        self.export_folder = None
+
+    def run(self):
+        try:
+            from .compiler.export import compile_asset
+            from .ir import SceneGraph
+            from .qa import audit_scene
+
+            scene = self.plugin.generate(self.params)
+            graph = scene.graph or SceneGraph.from_legacy_scene(scene, self.name)
+            qa = audit_scene(graph)
+            self.qa_report = qa
+            if not qa["passed"]:
+                raise RuntimeError(
+                    f"Publish blocked by {len(qa['errors'])} QA error(s). Fix them before shipping broken geometry to Studio."
+                )
+            root = core.ROOT / "artifacts" / "exports"
+            root.mkdir(parents=True, exist_ok=True)
+            slug = re.sub("[^a-z0-9]+", "_", self.name.lower()).strip("_")
+            folder = mkdtemp(prefix=(slug or "asset") + "_", dir=root)
+            self.export_folder = folder
+            report = compile_asset(
+                graph, self.name, folder, resolution=self.resolution, mood=self.mood
+            )
+            self.qa_report = report["audit"]
+            published = asyncio.run(
+                studio.publish_bundle(
+                    report,
+                    self.target,
+                    self.creator_id,
+                    group=self.group,
+                    position=self.position,
+                    api_key=self.api_key,
+                    confirmed=True,
+                )
+            )
+            self.result = published | {
+                "mesh_nodes": report["mesh_nodes"],
+                "folder": folder,
+            }
+        except Exception as exc:  # noqa: BLE001 - Surface clean error across thread boundary.
+            self.error = studio.error_text(exc)
 
 
 def seed_library(plugins):
@@ -146,8 +228,13 @@ class Window(QMainWindow):
             min(940, round(screen.height() * 0.91)),
         )
         errors = {}
+        from .textures.custom import load_all_custom_materials
+
+        load_all_custom_materials()
         self.plugins = core.discover(errors)
         self.plugins["blueprint"] = blueprint.generator
+        self.plugins["model"] = modeler.generator
+        self.plugins["world"] = world.generator
         self.extensions = import_module("extensions")
         self.tools = self.extensions.discover(errors)
         if not self.plugins:
@@ -178,8 +265,10 @@ class Window(QMainWindow):
         row.addWidget(rule(True))
         self.inspector = Inspector()
         self.inspector.changed.connect(self.edit)
+        self.inspector.blueprint_changed.connect(self.edit_blueprint_field)
         self.inspector.edit_document.connect(self.edit_blueprint)
         self.inspector.reset.connect(self.reset_values)
+        self.qa_report = None
         row.addWidget(self.inspector)
         layout.addWidget(self.footer())
         self.bindings()
@@ -221,10 +310,13 @@ class Window(QMainWindow):
             ("Ctrl+Shift+Z", self.redo),
             ("Ctrl+E", self.export),
             ("Ctrl+Shift+E", lambda: self.build(True)),
+            ("Ctrl+Shift+P", self.publish_to_studio),
             ("Ctrl+Shift+A", lambda: self.build(False)),
+            ("Ctrl+K", self.open_command_palette),
             ("Ctrl+R", self.reload_tools),
             ("Ctrl+Q", self.quit_editor),
             ("F", self.view.home),
+            ("V", self.toggle_walk_shortcut),
             ("F11", self.focus_preview),
         ]:
             QShortcut(QKeySequence(key), self).activated.connect(fn)
@@ -277,6 +369,22 @@ class Window(QMainWindow):
             "Compile && Export (.glb + PBR + Overlay)    Ctrl+Shift+E"
         )
         self.compile_action.triggered.connect(lambda: self.build(True))
+        self.publish_action = self.build_menu.addAction(
+            "Publish Compiled Bundle to Studio…    Ctrl+Shift+P"
+        )
+        self.publish_action.triggered.connect(self.publish_to_studio)
+        self.detail_menu = self.build_menu.addMenu("Model detail")
+        self.detail_actions = {}
+        for key, caption in (
+            ("exterior_bevels", "Beveled exterior details"),
+            ("interior_fitout", "Interior finishes and furniture"),
+        ):
+            action = self.detail_menu.addAction(caption)
+            action.setCheckable(True)
+            action.triggered.connect(
+                lambda checked, field=key: self.set_detail(field, checked)
+            )
+            self.detail_actions[key] = action
         moods = self.build_menu.addMenu("Mood Selector")
         self.mood_actions = {}
         for mood in MOODS:
@@ -287,6 +395,18 @@ class Window(QMainWindow):
         self.build_menu.addAction("Floor Cutaway").triggered.connect(self.section_menu)
         self.build_menu.addAction("Collision Hull Overlay").triggered.connect(
             lambda: self.hulls.toggle()
+        )
+        self.build_menu.addAction("QA 3D Overlay").triggered.connect(
+            lambda: self.qa_btn.toggle()
+        )
+        self.build_menu.addAction("R15 Walkthrough Mode    V").triggered.connect(
+            self.toggle_walk_shortcut
+        )
+        self.build_menu.addAction("Import Custom PBR Texture…").triggered.connect(
+            self.import_custom_material
+        )
+        self.build_menu.addAction("Command Palette…    Ctrl+K").triggered.connect(
+            self.open_command_palette
         )
         self.build_menu.addSeparator()
         gallery = self.build_menu.addMenu("New from showcase")
@@ -324,6 +444,24 @@ class Window(QMainWindow):
         row.addWidget(self.send)
         return bar
 
+    def set_detail(self, key, enabled):
+        """Rebuild from the current document, leaving the saved version untouched."""
+        if self.kind != "blueprint":
+            return
+        realism = self.params.get("realism", {}) | {key: enabled}
+        doc = self.params | {"realism": realism}
+        try:
+            scene = blueprint.generator.generate(doc)
+        except Exception as exc:  # noqa: BLE001 - Preserve edits if a rebuild fails.
+            self.update_actions()
+            QMessageBox.warning(self, "Cannot apply model detail", str(exc))
+            return
+        self.remember()
+        self.params = doc
+        self.inspector.build(blueprint.generator, doc)
+        self.generate(scene)
+        self.update_actions()
+
     def showcase(self, path):
         if not self.maybe_save():
             return
@@ -342,18 +480,57 @@ class Window(QMainWindow):
             return
         self.qa_action.setEnabled(False)
         self.compile_action.setEnabled(False)
+        self.publish_action.setEnabled(False)
         self.log(("Compiling " if export else "Auditing ") + self.name)
         self.build_job = BuildTask(self, export)
         self.build_job.finished.connect(self.build_completed)
         self.build_job.start()
+        if self.tray:
+            self.tray.refresh_status(error=False)
 
     def build_completed(self):
         task = self.build_job
         self.build_job = None
         self.qa_action.setEnabled(True)
         self.compile_action.setEnabled(True)
+        self.publish_action.setEnabled(True)
         for message in task.messages:
             self.log(message)
+        if task.qa_report is not None and task.name == self.name:
+            self.apply_qa_report(
+                task.qa_report,
+                activate=bool(task.qa_report["errors"] or task.qa_report["warnings"]),
+            )
+        if self.tray:
+            if task.export_folder:
+                self.tray._last_export_dir = task.export_folder
+            self.tray.refresh_status(error=task.failed or not task.qa_passed)
+            if not self.isVisible():
+                if task.failed:
+                    self.tray.notify(
+                        f"Build Failed · {task.name}",
+                        task.summary or "Check Activity for details.",
+                        level="error",
+                    )
+                elif task.export and task.export_folder:
+                    self.tray.notify(
+                        f"Export Complete · {task.name}",
+                        f"{task.mesh_nodes} mesh nodes · {task.summary}\nClick to open export folder.",
+                        folder=task.export_folder,
+                    )
+                elif task.export:
+                    self.tray.notify(
+                        f"Export Paused · {task.name}",
+                        f"Resolve QA errors first. {task.summary}",
+                        level="warning",
+                    )
+                else:
+                    heading = "QA Passed" if task.qa_passed else "QA Found Issues"
+                    self.tray.notify(
+                        f"{heading} · {task.name}",
+                        task.summary,
+                        level="info" if task.qa_passed else "warning",
+                    )
         task.deleteLater()
         if self.isVisible() and not QApplication.activeModalWidget():
             self.show_log()
@@ -374,6 +551,13 @@ class Window(QMainWindow):
             self.reload_tools
         )
         if self.tray:
+            if self.tray.startup_action is not None:
+                from .desktop import startup_enabled
+
+                auto = m.addAction("Start with Windows (in tray)")
+                auto.setCheckable(True)
+                auto.setChecked(startup_enabled())
+                auto.triggered.connect(self.tray.toggle_startup)
             m.addAction("Hide to tray").triggered.connect(self.hide)
         m.addAction("Quit Forge Studio    Ctrl+Q").triggered.connect(self.quit_editor)
         m.exec(self.menu_btn.mapToGlobal(self.menu_btn.rect().bottomLeft()))
@@ -424,13 +608,23 @@ class Window(QMainWindow):
 
         def commit():
             try:
-                doc = blueprint.parse(source.toPlainText())
-                scene = blueprint.generator.generate(doc)
+                if self.kind == "model":
+                    doc = modeler.parse_model(source.toPlainText())
+                    scene = modeler.generator.generate(doc)
+                    kind = "model"
+                elif self.kind == "world":
+                    doc = world.parse_world(source.toPlainText())
+                    scene = world.generator.generate(doc)
+                    kind = "world"
+                else:
+                    doc = blueprint.parse(source.toPlainText())
+                    scene = blueprint.generator.generate(doc)
+                    kind = "blueprint"
             except Exception as exc:  # noqa: BLE001 - Keep the editor open for corrections.
-                QMessageBox.warning(win, "Check blueprint", str(exc))
+                QMessageBox.warning(win, "Check document", str(exc))
                 return
             self.remember()
-            self.apply_state(("blueprint", doc), scene)
+            self.apply_state((kind, doc), scene)
             win.accept()
 
         apply.clicked.connect(commit)
@@ -447,6 +641,8 @@ class Window(QMainWindow):
         try:
             with reload_addons() as (plugins, extensions, tools):
                 plugins["blueprint"] = blueprint.generator
+                plugins["model"] = modeler.generator
+                plugins["world"] = world.generator
 
                 def validate(state):
                     key, params = state
@@ -584,6 +780,15 @@ class Window(QMainWindow):
         row.addStretch()
         self.view = Viewport()
         self.view.failed.connect(lambda msg: self.log("OpenGL error: " + msg))
+        self.view.walk_mode_changed.connect(self._on_walk_mode_changed)
+        self.view.part_picked.connect(self._on_part_picked)
+        self.walk_btn = btn(
+            "person-simple-walk",
+            tip="R15 First-Person Walkthrough (WASD + Drag Look)  ·  V",
+        )
+        self.walk_btn.setCheckable(True)
+        self.walk_btn.toggled.connect(self.toggle_walk_mode)
+        row.addWidget(self.walk_btn)
         self.street_btn = btn("person-simple", tip="View from street level")
         self.street_btn.clicked.connect(self.view.street_level)
         row.addWidget(self.street_btn)
@@ -632,6 +837,13 @@ class Window(QMainWindow):
         self.hulls.setCheckable(True)
         self.hulls.toggled.connect(self.toggle_hulls)
         row.addWidget(self.hulls)
+        self.qa_btn = btn(
+            "warning",
+            tip="QA 3D Overlay  ·  Highlight architectural errors & warnings in 3D",
+        )
+        self.qa_btn.setCheckable(True)
+        self.qa_btn.toggled.connect(self.toggle_qa_overlay)
+        row.addWidget(self.qa_btn)
         self.home_btn = btn("crosshair", tip="Reset camera  ·  F")
         self.home_btn.clicked.connect(self.view.home)
         row.addWidget(self.home_btn)
@@ -691,7 +903,8 @@ class Window(QMainWindow):
         self.status.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         row.addWidget(self.status, 1)
         self.hint = label(
-            "Drag to orbit   ·   Right-drag to pan   ·   Scroll to zoom", "dim"
+            "Drag Orbit  ·  Right-Drag Pan  ·  Alt+Click Pick  ·  Shift+Alt+Click Tape  ·  Ctrl+K Commands",
+            "dim",
         )
         row.addWidget(self.hint)
         row.addStretch()
@@ -712,6 +925,8 @@ class Window(QMainWindow):
             self.home_btn,
             self.grid,
             self.hulls,
+            self.qa_btn,
+            self.walk_btn,
             self.hint,
             self.sun,
             self.cut_btn,
@@ -719,6 +934,8 @@ class Window(QMainWindow):
             self.street_btn,
         ):
             w.setVisible(index == 0)
+        if index != 0 and self.view.walk_mode:
+            self.view.set_walk_mode(False)
         self.flush()
         self.refresh_tab()
 
@@ -735,6 +952,162 @@ class Window(QMainWindow):
     def toggle_hulls(self, enabled):
         self.view.show_collisions = enabled
         self.view.set_scene(self._scene, self.kind)
+
+    def apply_qa_report(self, report, *, activate=False):
+        from .qa.overlay import qa_markers
+
+        self.qa_report = report
+        markers = qa_markers(self.scene, report) if report else ()
+        self.view.set_qa_markers(markers)
+        if activate and markers:
+            with QSignalBlocker(self.qa_btn):
+                self.qa_btn.setChecked(True)
+            self.view.show_qa = True
+        if self.view.show_qa or activate:
+            self.view.set_scene(self._scene, self.kind)
+
+    def toggle_qa_overlay(self, enabled):
+        self.view.show_qa = bool(enabled)
+        if enabled and self.qa_report is None and self.flush():
+            from .ir import SceneGraph
+            from .qa import audit_scene
+
+            graph = self.scene.graph or SceneGraph.from_legacy_scene(
+                self.scene, self.name
+            )
+            report = audit_scene(graph)
+            self.apply_qa_report(report, activate=False)
+            issues = len(report["errors"]) + len(report["warnings"])
+            self.log(
+                f"QA 3D Overlay · {len(report['errors'])} errors, "
+                f"{len(report['warnings'])} warnings"
+                if issues
+                else "QA 3D Overlay · 0 issues found"
+            )
+            return
+        self.view.set_scene(self._scene, self.kind)
+
+    def toggle_walk_shortcut(self):
+        if self.pages.currentIndex() != 0:
+            self.choose_tab(0)
+        self.walk_btn.toggle()
+
+    def toggle_walk_mode(self, enabled):
+        self.view.set_walk_mode(enabled)
+
+    def _on_walk_mode_changed(self, enabled):
+        with QSignalBlocker(self.walk_btn):
+            self.walk_btn.setChecked(enabled)
+        self.hint.setText(
+            "R15 Walk   ·   WASD Move   ·   Drag Look   ·   Space Jump   ·   N Fly   ·   Esc Exit"
+            if enabled
+            else "Drag Orbit  ·  Right-Drag Pan  ·  Alt+Click Pick  ·  Shift+Alt+Click Tape  ·  Ctrl+K Commands"
+        )
+
+    def _on_part_picked(self, part, hit_pt, delta):
+        mat = part.material_id or part.material
+        sz = " × ".join(f"{v:.1f}" for v in part.size)
+        if delta is not None:
+            dist, dx, dy, dz = delta
+            self.log(
+                f"Tape: {dist:.2f} studs (ΔX {dx:+.2f}, ΔY {dy:+.2f}, ΔZ {dz:+.2f})  ·  "
+                f"Picked {part.name} [{mat}] at {hit_pt}"
+            )
+        else:
+            self.log(
+                f"Picked: {part.name} [{mat}]  ·  {sz} st  ·  hit {hit_pt}  "
+                "(Shift+Alt+Click second point to measure)"
+            )
+
+    def import_custom_material(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Import Custom PBR Texture Image",
+            "",
+            "Images (*.png *.jpg *.jpeg *.webp *.bmp)",
+        )
+        if not path:
+            return
+        stem = Path(path).stem
+        name, ok = QInputDialog.getText(
+            self, "Custom PBR Material ID", "Material name:", text=stem
+        )
+        if not ok or not name.strip():
+            return
+        try:
+            from .textures.custom import register_custom_material
+
+            meta = register_custom_material(name.strip(), path)
+        except Exception as exc:  # noqa: BLE001 - Keep UI responsive on bad image input.
+            QMessageBox.warning(self, "Import PBR Texture Failed", str(exc))
+            return
+        self.log(
+            f"Registered custom PBR material '{meta['id']}' ({meta['resolution']}px) — ready in Blueprints & Models!"
+        )
+        if self.kind == "blueprint":
+            self.inspector.build(self.plugins[self.kind], self.params)
+
+    def _quick_compose_archetype(self, archetype: str):
+        if not self.maybe_save():
+            return
+        name, ok = QInputDialog.getText(
+            self,
+            f"Quick Compose · {archetype.replace('_', ' ').title()}",
+            "Project name:",
+            text=f"New {archetype.replace('_', ' ').title()}",
+        )
+        if not ok or not name.strip():
+            return
+        try:
+            from .blueprint.scaffold import scaffold_blueprint
+
+            doc = scaffold_blueprint(name.strip(), archetype=archetype)
+            self.store_as(doc["name"], doc, kind="blueprint")
+        except Exception as exc:  # noqa: BLE001 - Show clean feedback on invalid name.
+            QMessageBox.warning(self, "Could not compose building", str(exc))
+
+    def open_command_palette(self):
+        from .blueprint.scaffold import ARCHETYPES
+
+        commands = [
+            ("Action", "Run Architectural & Perf QA (Ctrl+Shift+A)", lambda: self.build(False)),
+            ("Action", "Compile & Export PBR Bundle (Ctrl+Shift+E)", lambda: self.build(True)),
+            ("Action", "Publish Compiled Bundle to Studio (Ctrl+Shift+P)", self.publish_to_studio),
+            ("Action", "Toggle R15 First-Person Walkthrough (V)", self.toggle_walk_shortcut),
+            ("Action", "Toggle QA 3D Overlay", lambda: self.qa_btn.toggle()),
+            ("Action", "Toggle Collision Hull Overlay", lambda: self.hulls.toggle()),
+            ("Action", "Import Custom PBR Texture Image…", self.import_custom_material),
+            ("Action", "Refresh Roblox Studio MCP Connection", self.scan),
+            ("Action", "Reload Generators and Tools (Ctrl+R)", self.reload_tools),
+        ]
+        if self.tray:
+            commands.append(
+                ("Tray", "Auto-Sync Local Luau Scripts to Studio…", self.tray.configure_autosync)
+            )
+            commands.append(("Tray", "Hide Forge Studio to Tray", self.hide))
+        for mood in MOODS:
+            commands.append(
+                ("Mood", mood.replace("_", " ").title(), lambda m=mood: self.set_mood(m))
+            )
+        for arch in sorted(ARCHETYPES):
+            commands.append(
+                (
+                    "Quick Build",
+                    f"Compose {arch.replace('_', ' ').title()} Blueprint",
+                    lambda a=arch: self._quick_compose_archetype(a),
+                )
+            )
+        for path in sorted((core.ROOT / "examples").glob("*.forge.json")):
+            title = path.name.removesuffix(".forge.json").replace("_", " ").title()
+            commands.append(
+                ("Showcase", f"New from {title}", lambda p=path: self.showcase(p))
+            )
+        for proj in self.library:
+            commands.append(("Project", f"Open {proj}", lambda n=proj: self.open_project(n)))
+
+        palette = CommandPalette(self, commands)
+        if palette.exec() == QDialog.Accepted and callable(palette.chosen):
+            palette.chosen()
 
     def toggle_grid(self, enabled):
         self.view.grid = enabled
@@ -821,6 +1194,20 @@ class Window(QMainWindow):
             self.reload_tools()
         elif cmd in ("project_updated", "project_deleted", "reload_project"):
             self.sync_library(payload["name"] if payload.get("focus") else None)
+        if self.tray:
+            self.tray.refresh_status()
+            if (
+                not self.isVisible()
+                and not payload.get("focus")
+                and cmd in ("project_updated", "project_deleted", "plugins_reloaded")
+            ):
+                target = payload.get("name") or payload.get("plugin") or ""
+                verb = {
+                    "project_updated": "Updated project",
+                    "project_deleted": "Deleted project",
+                    "plugins_reloaded": "Reloaded generator",
+                }[cmd]
+                self.tray.notify("MCP Sync", f"{verb}: {target}".strip())
 
     def new_draft(self):
         kind = next(iter(self.plugins))
@@ -898,8 +1285,8 @@ class Window(QMainWindow):
         self.saved = (kind, values)
         self.past.clear()
         self.future.clear()
-        if kind == "blueprint":
-            self.past = core.history(name)
+        if kind in ("blueprint", "model", "world"):
+            self.past = core.history(name) if kind == "blueprint" else []
             self.apply_state(self.saved, scene, cost)
             if not same:
                 self.view.home()
@@ -1022,10 +1409,16 @@ class Window(QMainWindow):
         self.project_label.setToolTip(self.name + (" (unsaved)" if dirty else ""))
         self.undo_btn.setEnabled(bool(self.past))
         self.redo_btn.setEnabled(bool(self.future))
+        self.detail_menu.setEnabled(self.kind == "blueprint")
+        realism = self.params.get("realism", {}) if self.kind == "blueprint" else {}
+        for key, action in self.detail_actions.items():
+            action.setChecked(realism.get(key, False))
         for k, b in self.generators.items():
             b.setChecked(k == self.kind)
         for n, b in self.projects.items():
             b.setChecked(n == self.name)
+        if self.tray:
+            self.tray.refresh_status()
 
     def remember(self, key=None):
         last, t = self.last_edit
@@ -1040,6 +1433,41 @@ class Window(QMainWindow):
             return
         self.remember(key if type(value) is int else None)
         self.params = self.params | {key: value}
+        self.update_actions()
+        if not self.update_timer.isActive():
+            self.update_timer.start()
+
+    def edit_blueprint_field(self, path, value):
+        if self.kind not in ("blueprint", "model") or not path:
+            return
+        doc = deepcopy(self.params)
+        cursor = doc
+        for key in path[:-1]:
+            if isinstance(cursor, list):
+                cursor = cursor[key]
+            else:
+                if key not in cursor or cursor[key] is None:
+                    cursor[key] = {}
+                cursor = cursor[key]
+        leaf = path[-1]
+        if isinstance(cursor, dict) and cursor.get(leaf) == value:
+            return
+        cursor[leaf] = value
+        try:
+            validated = (
+                modeler.parse_model(doc)
+                if self.kind == "model"
+                else blueprint.generator.validated(doc)
+            )
+        except Exception as exc:  # noqa: BLE001 - Preserve valid document on bad edit.
+            self.log(f"Document edit rejected: {exc}")
+            return
+        group_key = path if isinstance(value, (int, float)) else None
+        self.remember(group_key)
+        self.params = validated
+        if path in (("realism", "mood"), ("mood",)) and value in MOODS:
+            self.set_mood(value)
+        self.qa_report = None
         self.update_actions()
         if not self.update_timer.isActive():
             self.update_timer.start()
@@ -1061,6 +1489,8 @@ class Window(QMainWindow):
     def apply_state(self, state, scene=None, cost=0):
         previous = self.kind
         self.kind, self.params = state
+        self.qa_report = None
+        self.view.set_qa_markers(())
         if previous != self.kind:
             self.set_light(defaults(self.kind).evening)
             self.cut_height.setValue(0)
@@ -1184,6 +1614,8 @@ class Window(QMainWindow):
         self.refresh_btn.setEnabled(False)
         task.finished.connect(self.completed)
         task.start()
+        if self.tray:
+            self.tray.refresh_status()
 
     def completed(self):
         task = self.job
@@ -1199,8 +1631,10 @@ class Window(QMainWindow):
             title = "Check Studio before retrying" if task.error else "Model inserted"
             detail = task.error or task.result[:500]
             self.log(detail)
+            if self.tray:
+                self.tray.refresh_status(error=bool(task.error))
             if self.tray and not self.isVisible():
-                self.tray.showMessage(title, detail)
+                self.tray.notify(title, detail, level="error" if task.error else "info")
             elif task.error:
                 QMessageBox.warning(self, title, detail)
             else:
@@ -1221,6 +1655,8 @@ class Window(QMainWindow):
         else:
             self.show_connection("Studio offline", DIM)
             self.log(task.error or "No open Studio places")
+        if self.tray:
+            self.tray.refresh_status()
 
     def connection_details(self):
         if self.studios:
@@ -1259,6 +1695,93 @@ class Window(QMainWindow):
         self.log("Sending " + self.name + " to " + target["name"])
         self.send.setText("  Sending…")
         self.run_job(StudioTask(target, source))
+
+    def publish_to_studio(self):
+        if self.job or self.build_job or not self.flush():
+            return
+        targets = [s for s in self.studios if s["mode"] == "Edit"]
+        if not targets:
+            QMessageBox.information(
+                self,
+                "No editable place",
+                "Open a place in Edit mode with Studio MCP enabled, then refresh Roblox MCP before publishing.",
+            )
+            self.scan()
+            return
+        dialog = PublishDialog(self, targets, self.name)
+        if dialog.exec() != QDialog.Accepted:
+            return
+        target = dialog.targets.currentData()
+        if not target:
+            return
+        position = tuple(w.value() for w in dialog.xyz)
+        self.log(f"Compiling & publishing {self.name} bundle to {target['name']}…")
+        self.send.setText("  Publishing…")
+        self.qa_action.setEnabled(False)
+        self.compile_action.setEnabled(False)
+        self.publish_action.setEnabled(False)
+        task = PublishTask(
+            self,
+            target,
+            dialog.creator_id.text().strip(),
+            group=bool(dialog.owner_kind.currentData()),
+            api_key=dialog.api_key.text().strip(),
+            resolution=int(dialog.resolution.currentData()),
+            position=position,
+        )
+        self.job = task
+        self.send.setEnabled(False)
+        self.refresh_btn.setEnabled(False)
+        task.finished.connect(self.publish_completed)
+        task.start()
+        if self.tray:
+            self.tray.refresh_status(error=False)
+
+    def publish_completed(self):
+        task = self.job
+        self.job = None
+        if self.exiting:
+            task.deleteLater()
+            QApplication.instance().quit()
+            return
+        self.send.setEnabled(True)
+        self.send.setText("  Send to Studio")
+        self.refresh_btn.setEnabled(True)
+        self.qa_action.setEnabled(True)
+        self.compile_action.setEnabled(True)
+        self.publish_action.setEnabled(True)
+        if task.qa_report is not None and task.name == self.name:
+            self.apply_qa_report(
+                task.qa_report,
+                activate=bool(task.qa_report["errors"]),
+            )
+        if task.error:
+            title = f"Bundle Publish Failed · {task.name}"
+            detail = task.error
+            self.log(detail)
+            if self.tray:
+                self.tray.refresh_status(error=True)
+            if self.tray and not self.isVisible():
+                self.tray.notify(title, detail, level="error")
+            else:
+                QMessageBox.warning(self, title, detail)
+        else:
+            res = task.result
+            title = f"Bundle Published · {task.name}"
+            detail = (
+                f"Uploaded {res['uri']} ({res['mesh_nodes']} PBR mesh nodes) "
+                "and installed walkable collision + interactive overlay in Studio."
+            )
+            self.log(detail)
+            if self.tray:
+                self.tray._last_export_dir = res.get("folder")
+                self.tray.refresh_status(error=False)
+            if self.tray and not self.isVisible():
+                self.tray.notify(title, detail, folder=res.get("folder"))
+            else:
+                QMessageBox.information(self, title, detail)
+        task.deleteLater()
+        self.scan()
 
     def closeEvent(self, event):
         if self.build_job:

@@ -112,6 +112,7 @@ def _draw(
     interior,
     wetness,
     weathering,
+    focus_box=None,
 ):
     width, height = size
     w, h = width // columns, height // rows
@@ -123,6 +124,16 @@ def _draw(
         grid=False, pan=np.zeros(2), wetness=wetness, weathering=weathering
     )
     lo, hi = prepare(view, scene, kind)
+    if focus_box is not None:
+        # Zoom straight onto a targeted room, wing, or QA problem spot instead of squinting at the whole block.
+        fc, fs = focus_box
+        pad = np.maximum(np.asarray(fs, dtype="f8") * 0.65, 4.0)
+        fc_arr = np.asarray(fc, dtype="f8")
+        lo = np.array([fc_arr - pad], dtype="f8")
+        hi = np.array([fc_arr + pad], dtype="f8")
+        view.center = fc_arr
+        view.extent = pad * 2.0
+        view.guide = frame_guide(lo, hi, view.center, view.default)
     hero_guide = view.guide
     floors = (
         [s for s in scene.graph.nodes() if hasattr(s, "slab")] if scene.graph else []
@@ -194,6 +205,8 @@ def render_views(
     mood=None,
     cut_y=0,
     show_collisions=False,
+    show_qa=False,
+    focus_node=None,
     wetness=None,
     weathering=None,
     width=None,
@@ -202,12 +215,32 @@ def render_views(
     """Render one camera or a labeled sheet. Width and height are final PNG dimensions."""
     if hasattr(scene, "to_scene"):
         scene = scene.to_scene()
-    if show_collisions:
+    extra_parts = []
+    if show_qa:
+        from .ir import SceneGraph
+        from .qa import audit_scene
+        from .qa.overlay import qa_markers
+
+        graph = scene.graph or SceneGraph.from_legacy_scene(scene)
+        extra_parts = qa_markers(scene, audit_scene(graph))
+    if show_collisions or extra_parts:
         from dataclasses import replace
 
-        from .view import collision_view
+        from .view import compose_preview_parts
 
-        scene = replace(scene, parts=collision_view(scene))
+        scene = replace(
+            scene,
+            parts=compose_preview_parts(
+                scene, show_collisions=show_collisions, qa_parts=extra_parts
+            ),
+        )
+    focus_box = None
+    if focus_node:
+        from .qa.overlay import _node_box
+
+        focus_box = _node_box(scene, focus_node)
+        if focus_box is None:
+            raise ValueError(f"Could not locate focus_node {focus_node!r} in scene.")
     selected = resolve(mood, lighting)
     if type(cut_y) not in (float, int) or not isfinite(cut_y):
         raise ValueError("Cut height must be finite")
@@ -276,6 +309,7 @@ def render_views(
             interior,
             wetness,
             weathering,
+            focus_box=focus_box,
         )
     labels = (
         [f"level_{i + 1}" for i in range(len(cameras))]
@@ -283,3 +317,57 @@ def render_views(
         else [v if isinstance(v, str) else f"custom{v}" for v in cameras]
     )
     return RenderResult(_encode(image), labels, w, h, selected, moods, cuts)
+
+
+def compare_views(
+    before_scene,
+    after_scene,
+    *,
+    before_kind="blueprint",
+    after_kind="blueprint",
+    before_label="BEFORE",
+    after_label="AFTER",
+    camera="hero",
+    mood="vice_city_golden",
+    cut_y=0,
+    width=1200,
+    height=520,
+) -> RenderResult:
+    """Render a side-by-side BEFORE | AFTER visual diff PNG so AI can judge edits with its own eyes."""
+    half = width // 2
+    left = render_views(
+        before_scene,
+        before_kind,
+        camera,
+        mood=mood,
+        cut_y=cut_y,
+        width=half,
+        height=height - 28,
+    )
+    right = render_views(
+        after_scene,
+        after_kind,
+        camera,
+        mood=mood,
+        cut_y=cut_y,
+        width=width - half,
+        height=height - 28,
+    )
+    board = Image.new("RGB", (width, height), "#141a23")
+    draw = ImageDraw.Draw(board)
+    font = ImageFont.load_default(size=13)
+    with Image.open(BytesIO(left.png)) as img_a, Image.open(BytesIO(right.png)) as img_b:
+        board.paste(img_a.convert("RGB"), (0, 28))
+        board.paste(img_b.convert("RGB"), (half, 28))
+    draw.rectangle((half - 1, 0, half + 1, height), fill="#ff8b52")
+    draw.text((12, 14), before_label.upper(), font=font, fill="#cbd5e1", anchor="lm")
+    draw.text((half + 12, 14), after_label.upper(), font=font, fill="#ff9a66", anchor="lm")
+    return RenderResult(
+        _encode(board),
+        [before_label, after_label],
+        width,
+        height,
+        left.mood,
+        [left.mood, right.mood],
+        [max(0, cut_y), max(0, cut_y)],
+    )

@@ -24,16 +24,17 @@ class Material:
     grid: tuple[int, int]
     relief: float  # maximum nominal geometric relief, in studs
     alpha: float = 1
+    sheltered: bool = False  # omit exterior rain streaks and splashback
 
 
 CATALOG = {
     "running_brick": Material(8, "AE5B41", 0.63, 0, "bond", (6, 14), 0.025),
     "flemish_brick": Material(8, "9E5340", 0.69, 0, "flemish", (4, 12), 0.026),
-    "ashlar_limestone": Material(12, "D1BD9D", 0.70, 0, "bond", (4, 8), 0.023),
-    "travertine": Material(10, "D4BE97", 0.53, 0, "stone", (10, 105), 0.007),
+    "ashlar_limestone": Material(12, "D1BD9D", 0.70, 0, "ashlar", (4, 8), 0.012),
+    "travertine": Material(10, "D4BE97", 0.57, 0, "stone", (10, 105), 0.005),
     "cast_concrete": Material(12, "A8A69E", 0.8, 0, "formed", (3, 4), 0.012),
     "cmu_block": Material(8, "A6A29A", 0.88, 0, "bond", (4, 8), 0.029),
-    "smooth_stucco": Material(8, "E0D5C3", 0.82, 0, "stucco", (34, 20), 0.006),
+    "smooth_stucco": Material(8, "E0D5C3", 0.82, 0, "stucco", (34, 20), 0.004),
     "fluted_stucco": Material(6, "DCCDB7", 0.76, 0, "flute", (14, 1), 0.047),
     "terracotta_ribbed": Material(6, "B65A40", 0.44, 0, "flute", (20, 1), 0.024),
     "clapboard_siding": Material(8, "BBB4A1", 0.66, 0, "siding", (1, 10), 0.045),
@@ -42,19 +43,38 @@ CATALOG = {
     "clay_barrel_tile": Material(6, "B5583C", 0.67, 0, "barrel", (8, 6), 0.1),
     "asphalt_road": Material(16, "565355", 0.85, 0, "road", (2, 1), 0.011),
     "limestone_paver": Material(10, "BAAE98", 0.74, 0, "tile", (5, 5), 0.025),
-    "terrazzo_cream": Material(8, "D6C3A3", 0.28, 0, "chips", (2, 2), 0.004),
-    "hardwood_oak": Material(8, "AE7949", 0.42, 0, "wood", (3, 16), 0.009),
-    "herringbone_wood": Material(6, "9D643E", 0.39, 0, "chevron", (4, 16), 0.009),
-    "subway_tile": Material(4, "CBD8D0", 0.18, 0, "bond", (4, 8), 0.012),
-    "smooth_plaster": Material(8, "E0DAD1", 0.82, 0, "stucco", (14, 16), 0.002),
+    "terrazzo_cream": Material(
+        8, "D6C3A3", 0.19, 0, "chips", (2, 2), 0.004, sheltered=True
+    ),
+    "walnut_veneer": Material(
+        6, "875438", 0.36, 0, "veneer", (1, 1), 0.003, sheltered=True
+    ),
+    "hardwood_oak": Material(
+        8, "AE7949", 0.42, 0, "wood", (3, 16), 0.009, sheltered=True
+    ),
+    "herringbone_wood": Material(
+        6, "9D643E", 0.39, 0, "chevron", (4, 16), 0.009, sheltered=True
+    ),
+    "subway_tile": Material(
+        4, "CBD8D0", 0.18, 0, "bond", (4, 8), 0.012, sheltered=True
+    ),
+    "smooth_plaster": Material(
+        8, "E0DAD1", 0.82, 0, "stucco", (14, 16), 0.002, sheltered=True
+    ),
     "brushed_brass": Material(4, "D1A055", 0.30, 0.95, "brush", (7, 360), 0.0016),
     "anodized_bronze": Material(4, "89674E", 0.34, 0.9, "brush", (4, 240), 0.0013),
     "blackened_steel": Material(4, "504E50", 0.44, 0.88, "brush", (18, 180), 0.0026),
     "champagne_aluminum": Material(4, "D5BFA1", 0.26, 0.96, "brush", (5, 460), 0.0011),
-    "veined_marble": Material(10, "DCD9D3", 0.16, 0, "marble", (3, 2), 0.004),
-    "glazed_ceramic_tile": Material(4, "307A72", 0.12, 0, "tile", (5, 5), 0.009),
+    "veined_marble": Material(
+        10, "DCD9D3", 0.16, 0, "marble", (3, 2), 0.004, sheltered=True
+    ),
+    "glazed_ceramic_tile": Material(
+        4, "307A72", 0.12, 0, "tile", (5, 5), 0.009, sheltered=True
+    ),
     "shou_sugi_ban": Material(6, "474342", 0.66, 0, "char", (8, 1), 0.017),
-    "woven_carpet": Material(4, "A45749", 0.91, 0, "weave", (64, 64), 0.0034),
+    "woven_carpet": Material(
+        4, "A45749", 0.91, 0, "weave", (64, 64), 0.0034, sheltered=True
+    ),
     "architectural_glass": Material(
         8, "87B2BE", 0.07, 0.05, "glass", (3, 2), 0.002, 0.34
     ),
@@ -70,8 +90,12 @@ CATALOG = {
     ),
 }
 PATTERNS = tuple(dict.fromkeys(m.pattern for m in CATALOG.values()))
+# Only exposed paving and flat roof finishes collect standing water.
+PAVING = frozenset(
+    ("asphalt_road", "limestone_paver", "cast_concrete", "standing_seam_metal")
+)
 CACHE_DIR = ROOT / "data" / "texture_cache"
-_VERSION = 1
+_VERSION = 6
 _memory = OrderedDict()
 _lock = Lock()
 _MAPS = ("color", "normal", "orm", "emissive")
@@ -140,6 +164,10 @@ def bake(
 ) -> TextureSet:
     """Return a seamless, aligned PBR set. Treat shared cache hits as read-only."""
     if material_id not in CATALOG:
+        from .custom import load_all_custom_materials
+
+        load_all_custom_materials()
+    if material_id not in CATALOG:
         raise ValueError(f"Unknown architectural material {material_id!r}")
     if type(resolution) is not int or not 8 <= resolution <= 4096:
         raise ValueError("Use a square texture size between 8 and 4096 pixels")
@@ -148,6 +176,12 @@ def bake(
     if backend not in ("auto", "cpu", "gpu") or type(seed) is not int:
         raise ValueError("Choose auto, cpu or gpu and provide an integer seed")
     mat = CATALOG[material_id]
+    if mat.pattern == "custom":
+        from .custom import load_custom_textures
+
+        custom_set = load_custom_textures(material_id, resolution)
+        if custom_set is not None:
+            return custom_set
     rgb = bytes.fromhex(
         (mat.color if tint is None or tint_mask else tint).removeprefix("#")
     )

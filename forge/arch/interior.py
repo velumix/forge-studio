@@ -26,7 +26,6 @@ BRASS = "C99A59"
 OAK = "95634B"
 CREAM = "EADBC2"
 IRON = "323F48"
-TEAL = "2D6665"
 
 
 def _within(inner, outer):
@@ -138,6 +137,7 @@ class FloorPlan:
             room = self.story.room(name, box, program=program)
             room.metadata.update(
                 floor_y=self.story.y,
+                clear_height=self.story.height - self.story.slab.size[1],
                 wall_margin=self.thickness / 2 + 0.12,
                 reserved=[],
                 furniture=[],
@@ -615,10 +615,12 @@ class Staircase:
                     collide=True,
                 )
             if self.railing:
+                # The rear run owns both corner posts. Side returns end on
+                # those posts instead of contributing a second coincident box.
                 _rail(lower, (a, mid, b), (landing[2], mid, b))
-                _rail(lower, (a, mid, b), (a, mid, b + w))
+                _rail(lower, (a, mid, b + w), (a, mid, b), end_post=False)
                 if self.kind != "l_turn":
-                    _rail(lower, (c, mid, b), (c, mid, b + w))
+                    _rail(lower, (c, mid, b + w), (c, mid, b), end_post=False)
         if self.railing:
             _protect_opening(lower, upper, area, self.kind, w)
         record = {
@@ -870,6 +872,11 @@ FURNITURE = {
     "bar": (8, 5.8),
     "cafe_table": (7.4, 3.4),
     "bookcase": (5, 1.4),
+    "concierge": (9, 7.5),
+    "sideboard": (6.8, 2.4),
+    "arcade": (3.2, 3.4),
+    "wardrobe": (5.8, 2.7),
+    "parlor_palm": (3.8, 3.8),
 }
 
 
@@ -878,6 +885,11 @@ def furniture(room, preset, *, wall="north", offset=0):
     if preset not in FURNITURE or wall not in ("north", "south", "east", "west"):
         raise ValueError("Unknown furniture preset or wall")
     w, d = FURNITURE[preset]
+    if (
+        preset in ("wardrobe", "concierge")
+        and room.metadata.get("clear_height", 12) < 9
+    ):
+        raise ValueError(f"Insufficient ceiling clearance for {preset}")
     a, b, c, f = room.bounds
     yaw = {"north": 0, "east": -90, "south": 180, "west": 90}[wall]
     dx, dz = round(sin(radians(yaw))), round(cos(radians(yaw)))
@@ -894,7 +906,7 @@ def furniture(room, preset, *, wall="north", offset=0):
     # must also stay clear of windows, even when its back misses the glazing.
     for opening in room.metadata.get("openings", []):
         is_window = opening["kind"] == "WindowOpening"
-        if is_window and preset != "bookcase":
+        if is_window and preset not in ("bookcase", "arcade", "wardrobe"):
             continue
         px, _, pz = opening["position"]
         dims = (opening["width"] + 0.6, 3 if is_window else 8)
@@ -927,152 +939,7 @@ def furniture(room, preset, *, wall="north", offset=0):
         {"preset": preset, "wall": wall, "bounds": area}
     )
 
-    # Center the main object at the wall and leave the forecourt to its
-    # companion pieces. The complete arrangement fits the reserved rectangle.
-    depth = d
-    if preset in ("desk", "bar"):
-        d = 3
-    elif preset == "sofa":
-        d = 3.3
-    elif preset == "bed":
-        w = 6.8
+    from .furnishings import dress
 
-    def piece(name, u, v, t, bw, bh, bd, color, material="Wood"):
-        t -= (depth - d) / 2
-        room.box(
-            name,
-            x + dz * u + dx * t,
-            y + v,
-            z - dx * u + dz * t,
-            bw,
-            bh,
-            bd,
-            color,
-            material,
-            role="furniture",
-            rotation=(0, yaw, 0),
-            instance_key=f"{preset}/{name}/{bw:g}-{bh:g}-{bd:g}",
-        )
-
-    if preset == "sofa":
-        piece("Rug", 0, 0.03, 3.35, 6.9, 0.06, 4.7, "9E6551", "Fabric")
-        for t in (1.42, 5.3):
-            piece("Border", 0, 0.085, t, 6.8, 0.05, 0.1, "EDC380", "Fabric")
-        for side in (-1.55, 1.55):
-            piece("Table base", side, 0.81, 3.8, 0.22, 1.5, 1.55, BRASS, "Metal")
-        piece("Coffee table", 0, 1.65, 3.8, 4.5, 0.18, 2.14, CREAM, "Marble")
-        piece("Journal", 0.82, 1.8, 3.77, 1.21, 0.12, 0.9, TEAL)
-        piece("Plinth", 0, 0.26, 0, w - 0.45, 0.52, d - 0.55, IRON)
-        piece("Upholstery", 0, 0.86, 0, w, 0.68, d, TEAL, "Fabric")
-        piece("Back", 0, 2.26, -1.25, w, 2.12, 0.8, TEAL, "Fabric")
-        for sign in (-1, 1):
-            piece("Arm", sign * 3.18, 1.8, 0.4, 0.64, 1.2, 2.5, TEAL, "Fabric")
-            piece(
-                "Seat cushion",
-                sign * 1.42,
-                1.51,
-                0.36,
-                2.78,
-                0.62,
-                2.42,
-                "4F8983",
-                "Fabric",
-            )
-            piece(
-                "Accent pillow",
-                sign * 2.15,
-                2.44,
-                -0.49,
-                1.18,
-                1.24,
-                0.48,
-                "D88C65",
-                "Fabric",
-            )
-    elif preset == "bed":
-        piece("Rug", 0, 0.03, 1.7, 9.2, 0.06, 4.6, "945348", "Fabric")
-        piece("Bed frame", 0, 0.53, 0.15, w, 1.06, d - 0.3, OAK)
-        piece("Headboard", 0, 2, -3.95, w, 4, 0.3, TEAL, "Fabric")
-        piece("Mattress", 0, 1.49, 0.15, w - 0.25, 0.86, d - 0.35, "FBF5E8", "Fabric")
-        piece("Duvet", 0, 2.08, 1, w - 0.14, 0.32, d - 2.1, "E6DCCE", "Fabric")
-        piece("Throw", 0, 2.29, 2.8, w - 0.1, 0.1, 1.6, TEAL, "Fabric")
-        for sign in (-1, 1):
-            side = sign * 4.48
-            piece("Nightstand", side, 0.98, -3, 1.72, 1.96, 1.84, OAK)
-            piece("Bedside lamp", side, 2.55, -3, 0.2, 1.18, 0.2, BRASS, "Metal")
-            piece("Lamp shade", side, 3.59, -3, 1.22, 0.9, 1.22, "FFE4B4", "Fabric")
-            piece(
-                "Pillow", sign * 1.56, 2.16, -2.87, 2.68, 0.48, 1.52, "FFFAEF", "Fabric"
-            )
-    elif preset == "cafe_table":
-        piece("Table foot", 0, 0.12, 0, 1.68, 0.24, 1.68, IRON, "Metal")
-        piece("Pedestal", 0, 1.48, 0, 0.38, 2.48, 0.38, BRASS, "Metal")
-        piece("Bistro top", 0, 2.85, 0, 2.95, 0.26, 3.3, CREAM, "Marble")
-        piece("Vase", 0, 3.31, 0, 0.48, 0.66, 0.48, TEAL, "CeramicTiles")
-        for sign in (-1, 1):
-            piece("Chair", sign * 2.62, 0.77, 0, 1.55, 1.54, 1.7, OAK)
-            piece("Chair pad", sign * 2.62, 1.73, 0, 1.68, 0.38, 1.84, TEAL, "Fabric")
-            piece("Chair back", sign * 3.56, 2.33, 0, 0.28, 2.58, 1.84, TEAL, "Fabric")
-    elif preset == "bookcase":
-        piece("Case", 0, 3.2, -0.6, w, 6.4, 0.2, OAK)
-        for sign in (-1, 1):
-            piece("End panel", sign * 2.39, 3.2, 0.1, 0.22, 6.4, 1.2, OAK)
-        for row in range(5):
-            piece("Shelf", 0, 0.1 + row * 1.55, 0.1, 4.56, 0.2, 1.2, OAK)
-            if row < 4:
-                for i, color in enumerate((TEAL, CREAM, "A25346", IRON)):
-                    height = 0.82 + 0.12 * ((row + i) % 4)
-                    piece(
-                        "Books",
-                        -1.8 + i * 0.87,
-                        0.2 + row * 1.55 + height / 2,
-                        0.03,
-                        0.85,
-                        height,
-                        0.76,
-                        color,
-                    )
-    else:
-        h = 3 if preset == "desk" else 3.55
-        piece("Cabinet", 0, h / 2 - 0.13, 0, w - 0.4, h - 0.26, d - 0.4, OAK)
-        piece("Countertop", 0, h - 0.13, 0, w, 0.26, d, CREAM, "Marble")
-        if preset != "desk":
-            for i in range(13):
-                piece(
-                    "Fluting",
-                    (i - 6) * (w - 0.94) / 12,
-                    (h - 0.26) / 2,
-                    d / 2 - 0.14,
-                    0.1,
-                    h - 0.26,
-                    0.12,
-                    BRASS,
-                    "Metal",
-                )
-        if preset in ("desk", "bar"):
-            for u in (0,) if preset == "desk" else (-2.55, 0, 2.55):
-                piece("Stool base", u, 0.1, 2.88, 1.25, 0.2, 1.25, IRON, "Metal")
-                piece(
-                    "Stool leg",
-                    u,
-                    (h - 0.85) / 2,
-                    2.88,
-                    0.24,
-                    h - 1.25,
-                    0.24,
-                    BRASS,
-                    "Metal",
-                )
-                piece("Seat pad", u, h - 0.86, 2.88, 1.66, 0.38, 1.66, TEAL, "Fabric")
-                if preset == "desk":
-                    piece("Chair back", u, 2.86, 3.76, 1.76, 1.8, 0.24, TEAL, "Fabric")
-        if preset == "bar":
-            piece("Serving tray", 0, h + 0.06, 0, 4, 0.12, 1.48, IRON, "Metal")
-            for i, color in enumerate(("A6C4BC", "A0523D", "59755D")):
-                u = (i - 1) * 1.1
-                piece("Bottle", u, h + 0.68, 0, 0.56, 1.12, 0.56, color)
-                piece("Bottle neck", u, h + 1.42, 0, 0.24, 0.36, 0.24, color)
-        else:
-            piece("Monitor stand", 0, h + 0.33, 0, 0.42, 0.66, 0.35, IRON, "Metal")
-            piece("Screen", 0, h + 1.32, 0, 2.08, 1.32, 0.17, IRON, "Metal")
+    dress(room, preset, x, y, z, yaw)
     return area

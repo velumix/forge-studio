@@ -1,7 +1,7 @@
 """Parcel layout, perimeter streets, cafés and service yards in world studs."""
 
 from dataclasses import dataclass
-from math import cos, floor, isfinite, radians, sin, tau
+from math import atan2, cos, degrees, floor, hypot, isfinite, radians, sin, tau
 from random import Random
 
 IRON = "334146"
@@ -29,7 +29,7 @@ class _Kit:
         )
 
     def at(self, x, y, z, yaw=0):
-        return _Kit(self.node, *self.point(x, y, z), self.yaw + yaw, self.role)
+        return type(self)(self.node, *self.point(x, y, z), self.yaw + yaw, self.role)
 
     def box(
         self,
@@ -156,87 +156,113 @@ def _bench(k):
     for x in (-2.75, 2.75):
         k.box("Bench leg", x, 1, 0, 0.25, 2, 1.55, IRON)
         k.box("Bench upright", x, 2.57, -0.87, 0.22, 2.62, 0.23, IRON)
+
+    # Ease only the edges facing the sitter. A six-point section adds
+    # eight triangles per board and leaves both mounting faces flat.
+    def slat(name, y, z, profile, color):
+        k.node.sweep(
+            name,
+            profile,
+            [k.point(x, y, z) for x in (-3.3, 3.3)],
+            color,
+            "Wood",
+            role=k.role,
+            instance_key=name,
+        )
+
+    seat = [(-0.2, 0), (0.2, 0), (0.2, 0.16), (0.16, 0.2), (-0.16, 0.2), (-0.2, 0.16)]
+    back = [
+        (-0.075, 0.04),
+        (-0.035, 0),
+        (0.075, 0),
+        (0.075, 0.44),
+        (-0.035, 0.44),
+        (-0.075, 0.4),
+    ]
     for i in range(4):
-        k.box(
-            "Slatted seat", 0, 2.06, -0.69 + i * 0.46, 6.6, 0.2, 0.4, "996342", "Wood"
+        slat(
+            "Slatted seat",
+            1.96,
+            -0.69 + i * 0.46,
+            seat,
+            "996342" if i % 2 else "A06945",
         )
     for i in range(3):
-        k.box(
-            "Slatted back", 0, 2.56 + i * 0.5, -0.73, 6.6, 0.44, 0.15, "B0774E", "Wood"
+        slat(
+            "Slatted back",
+            2.34 + i * 0.5,
+            -0.73,
+            back,
+            "B0774E" if i != 1 else "A76D46",
         )
+    # Seat.LookVector is -Z. The board kit faces +Z away from the backrest.
     k.node.interactive(
-        "Seat", "Promenade bench", k.point(0, 2.15, 0), (5.8, 0.18, 1.6), yaw=k.yaw
+        "Seat",
+        "Promenade bench",
+        k.point(0, 2.15, 0),
+        (5.8, 0.18, 1.6),
+        yaw=(k.yaw + 180) % 360,
     )
 
 
 def _planter(k, rng, width):
-    k.box("Stone planter", 0, 0.75, 0, width, 1.5, 2.6, "C7B7A3", "Limestone")
-    k.box("Planter coping", 0, 1.62, 0, width + 0.25, 0.24, 2.83, STONE, "Limestone")
-    k.box("Bark mulch", 0, 1.77, 0, width - 0.34, 0.1, 2.28, "493529", "Ground")
-    n = max(2, int(width / 1.35))
-    for i in range(n):
-        x = width * ((i + 0.5) / n - 0.5)
-        for z in (-0.44, 0.46):
-            d = rng.uniform(1.45, 2.05)
-            tone = rng.choice(("387442", "649442", "306847", "80A832"))
-            k.box(
-                "Wax myrtle",
-                x,
-                1.75 + d * 0.25,
-                z,
-                d,
-                d,
-                d,
-                tone,
-                "LeafyGrass",
-                shape="Ball",
-                role="foliage",
-            )
-        for j in (-0.19, 0.19):
-            k.box(
-                "Hibiscus",
-                x + j,
-                2.45 + rng.random() * 0.43,
-                0.78,
-                0.36,
-                0.36,
-                0.36,
-                rng.choice(("DD3856", "FF9C6A", "F0556B")),
-                "Grass",
-                shape="Ball",
-                role="foliage",
-            )
+    from .planters import stone_planter
+
+    stone_planter(k, rng, width)
+
+
+def _parasol_panel(k, cloth):
+    """Pitch both faces of the canvas from the edge to a common ridge point."""
+    from ..solids import _volume
+
+    span, rise = 4.45, 0.64
+    hem = (span * cos(tau / 12), 0, span * sin(tau / 12))
+    base = [(0, rise, 0), (span, 0, 0), hem]
+    top = [(x, y + 0.067, z) for x, y, z in base]
+    faces = [base, top[::-1]]
+    for i in range(3):
+        a, b, c, d = base[i - 1], top[i - 1], top[i], base[i]
+        faces.extend([(a, b, c), (c, d, a)])
+    panel = _volume(
+        "Parasol panel",
+        faces,
+        cloth,
+        "Fabric",
+        "SweptProfile",
+        role=k.role,
+        rotation=(0, k.yaw, 0),
+        instance_key="Parasol panel",
+    )
+    panel.position = k.point(*panel.position)
+    k.node.add(panel)
+    k.box(
+        "Parasol rib",
+        span / 2,
+        rise / 2 - 0.027,
+        0,
+        hypot(span, rise),
+        0.075,
+        0.07,
+        BRASS,
+        rotation=(0, 0, -degrees(atan2(rise, span))),
+    )
 
 
 def _cafe(k, rng, color):
+    from .tableware import espresso
+
     k.round("Café stand", 0, 0.11, 0, 1.72, 0.22, IRON)
     k.round("Pedestal", 0, 1.46, 0, 0.28, 2.51, IRON)
     k.round("Café bistro table", 0, 2.8, 0, 3, 0.2, "F2E4C9", "Limestone")
-    k.round("Parasol mast", 0, 5.7, 0, 0.135, 5.6, BRASS)
+    k.round("Parasol mast", 0, 5.77, 0, 0.135, 5.74, BRASS)
     # Alternating triangular fabric panels meet at a raised brass boss.
     for i in range(12):
-        a, b = i * tau / 12, (i + 1) * tau / 12
         cloth = color if i % 2 else "FFF4DA"
-        points = [(k.x, k.z)]
-        for t in (a, b):
-            u, _, v = k.point(4.45 * cos(t), 0, 4.45 * sin(t))
-            points.append((u, v))
-        k.node.extrude(
-            "Parasol panel",
-            points,
-            k.y + 7.97,
-            0.13,
-            cloth,
-            "Fabric",
-            role="kit_instance",
-            instance_key="Parasol panel",
-        )
-        spoke = k.at(0, 0, 0, 90 - 30 * i)
-        spoke.rod("Parasol rib", (0, 8.48, 0), (0, 8.08, 4.45), 0.062, BRASS)
+        _parasol_panel(k.at(0, 7.97, 0, -30 * i), cloth)
         k.at(0, 0, 0, 75 - 30 * i).box(
             "Striped valance", 0, 7.84, 4.29, 2.31, 0.46, 0.096, cloth, "Fabric"
         )
-    k.round("Parasol boss", 0, 8.35, 0, 0.53, 0.53, BRASS)
+    k.round("Parasol boss", 0, 8.65, 0, 0.53, 0.38, BRASS)
     for a in (-90, 90):
         chair = k.at(2.82 if a < 0 else -2.82, 0, 0, a + rng.uniform(-5, 5))
         for x in (-0.71, 0.71):
@@ -246,8 +272,7 @@ def _cafe(k, rng, color):
         for y in (2.81, 3.39):
             chair.box("Café backrest", 0, y, -0.69, 1.7, 0.4, 0.15, "BF9463", "Wood")
     for x in (-0.73, 0.75):
-        k.round("Espresso cup", x, 3.09, 0.33, 0.37, 0.38, "FCF6E8", "CeramicTiles")
-        k.round("Coffee", x, 3.29, 0.33, 0.31, 0.05, "643627", "Wood")
+        espresso(k.at(x, 2.9, 0.33, -23 if x > 0 else 164))
 
 
 def _service(k, opening=None):
@@ -290,7 +315,7 @@ def _service(k, opening=None):
 
 def _dumpster(k):
     for side in (-1, 1):
-        k.box("Enclosure wing", side * 5, 2, 0, 0.52, 4, 6.75, "AC9279", "Brick")
+        k.box("Enclosure wing", side * 5, 2, 0, 0.52, 4, 6.75, "AC9279", "Concrete")
         k.box(
             "Enclosure cap", side * 5, 4.12, 0, 0.68, 0.24, 6.91, "B6AB9A", "Concrete"
         )
@@ -330,6 +355,7 @@ class Site:
         self.parcels = {}
         self.roads = {}
         self._palm_wells = []
+        self._street_space = []
         self.node.box(
             "Terrain pad",
             0,
@@ -381,6 +407,20 @@ class Site:
 
     def place(self, name, footprint, **setbacks):
         return self.parcels[name].place(footprint, **setbacks)
+
+    def _reserve(self, x, z, w, d, clear):
+        """Keep curb furniture clear of earlier props and all entrance paths."""
+        if 2 * abs(x) + w > self.width or 2 * abs(z) + d > self.depth:
+            return False
+        if clear is not None and not clear(x, z, w, d):
+            return False
+        if any(
+            2 * abs(x - a) < w + width and 2 * abs(z - b) < d + depth
+            for a, b, width, depth in self._street_space
+        ):
+            return False
+        self._street_space.append((x, z, w, d))
+        return True
 
     def add_road(
         self,
@@ -471,6 +511,12 @@ class Site:
                         "E8E3D5",
                         role="decal",
                     )
+        if crosswalks and length >= 32:
+            # Protect the full width of each curb ramp and its approach.
+            for sign in (-1, 1):
+                ramp = row.at(sign * (length / 2 - 5.8), 0, -1.75)
+                w, d = (3.5, 7) if lateral else (7, 3.5)
+                self._street_space.append((ramp.x, ramp.z, w, d))
         if lamps:
             for i in range(max(1, round((length - 16) / 66))):
                 for sign in (-1, 1):
@@ -479,7 +525,7 @@ class Site:
                         if not 2 <= along + shift <= length / 2 - 2:
                             continue
                         lamp = row.at(sign * (along + shift), 1.02, -1.56)
-                        if clear is None or clear(lamp.x, lamp.z, 1.5, 1.5):
+                        if self._reserve(lamp.x, lamp.z, 1.5, 1.5, clear):
                             _lamp(lamp)
                             break
         gaps = []
@@ -578,30 +624,43 @@ class Site:
         return self
 
     def add_tree(self, x, z, kind="palm", *, size=1, y=GRADE, detail=False):
-        from plugins import _landscape
+        from .botany import plant
 
         root = _Kit(self.node, x, y, z, role="foliage")
-        if kind == "palm":
-            _landscape.palm(root, self.rng, 0, 0, 0, size, detail=detail)
-        elif kind == "oak":
-            _landscape.tree(root, self.rng, 0, 0, 0, size)
-        elif kind in ("cypress", "hedge"):
-            for i in range(5):
-                d = (4 - 0.48 * i if kind == "cypress" else 2.5) * size
-                root.box(
-                    kind,
-                    (i - 2) * size if kind == "hedge" else 0,
-                    (1 + 2 * i if kind == "cypress" else 1.25) * size,
-                    0,
-                    d,
-                    d,
-                    d,
-                    self.rng.choice(("3B6032", "3A6B4E", "204331")),
-                    "LeafyGrass",
-                    shape="Ball",
-                )
-        else:
-            raise ValueError("Unknown tree species")
+        plant(root, self.rng, kind, size, detail)
+        if kind in ("palm", "oak", "cypress", "hedge") and y == GRADE:
+            well = _Kit(self.node, x, y, z)
+            width = max(0.5, min(4.6, 3.6 * size))
+            depth = width
+            if kind == "hedge":
+                width, depth = max(0.5, 6.3 * size), max(0.5, 2.3 * size)
+
+            def contour(inset):
+                u, v = width / 2 - inset, depth / 2 - inset
+                return [(x - u, z - v), (x + u, z - v), (x + u, z + v), (x - u, z + v)]
+
+            self.node.extrude(
+                "Tree well",
+                contour(0),
+                y,
+                0.166,
+                IRON,
+                "Metal",
+                holes=(contour(0.135),),
+                role=well.role,
+                instance_key="Tree well",
+            )
+            well.box(
+                "Mulch",
+                0,
+                0.055,
+                0,
+                width - 0.27,
+                0.11,
+                depth - 0.27,
+                "493428",
+                "Ground",
+            )
         return self
 
     def add_sign(
@@ -762,6 +821,19 @@ class Site:
         center = (x0 + x1) / 2
         curb = self.depth / 2
         grade = 1.02 if "south" in self.roads else GRADE
+
+        def fixture(build, x, inset, w, d, *, facing=0, approach=0):
+            # Try the design position first, then nearby sidewalk slots.
+            # A bench faces the buildings and needs knee and stand-up room.
+            for shift in (0, -2, 2, -5, 5, -8, 8):
+                at = x + shift
+                if abs(at - center) < 4 + w / 2:
+                    continue
+                z = curb - inset
+                if self._reserve(at, z - approach / 2, w, d + approach, clear):
+                    build(_Kit(self.node, at, grade, z, facing))
+                    return
+
         if curb - front < 4 or x1 - x0 < 16:
             raise ValueError("Insufficient space for the storefront apron")
         for sign in (-1, 1):
@@ -777,6 +849,7 @@ class Site:
                     (x - a) ** 2 + (z - b) ** 2 >= 13**2 for a, b in self._palm_wells
                 ):
                     self._palm_wells.append((x, z))
+                    self._street_space.append((x, z, 5, 5))
                     ring = _Kit(self.node, x, GRADE, z)
                     ring.round(
                         "Palm well", 0, 0.11, 0, 4.62, 0.22, "DAC9AD", "Concrete"
@@ -806,6 +879,7 @@ class Site:
                     x = center + sign * (x1 - x0) * factor
                     if not free(x, front + 5.53, 9, 9):
                         continue
+                    self._street_space.append((x, front + 5.53, 8, 3.5))
                     _cafe(
                         _Kit(
                             self.node, x, GRADE, front + 5.53, self.rng.uniform(-5, 5)
@@ -815,21 +889,27 @@ class Site:
                     )
             if x1 - x0 >= 32:
                 if free(center + sign * 8.7, front + 2.28, 5.2, 3):
+                    self._street_space.append(
+                        (center + sign * 8.7, front + 2.28, 5.2, 3)
+                    )
                     _planter(
                         _Kit(self.node, center + sign * 8.7, GRADE, front + 2.28),
                         self.rng,
                         5,
                     )
                 for offset in (5.4, 10.8):
-                    if not free(center + sign * offset, curb - 1.43, 0.75, 0.75):
-                        continue
-                    _bollard(
-                        _Kit(self.node, center + sign * offset, grade, curb - 1.43)
-                    )
-            if x1 - x0 >= 46 and free(center + sign * 21.5, curb - 2.02, 7, 3):
-                _bench(_Kit(self.node, center + sign * 21.5, grade, curb - 2.02, 180))
-        if free(x1 + 0.35, curb - 1.6, 2, 2):
-            _hydrant(_Kit(self.node, x1 + 0.35, grade, curb - 1.6, 13))
+                    fixture(_bollard, center + sign * offset, 1.43, 1.1, 1.1)
+            if x1 - x0 >= 46:
+                fixture(
+                    _bench,
+                    center + sign * 21.5,
+                    2.02,
+                    7.6,
+                    2.6,
+                    facing=180,
+                    approach=2.8,
+                )
+        fixture(_hydrant, x1 + 0.35, 1.6, 2, 2, facing=13)
         self.node.box(
             "Welcome mat",
             center,

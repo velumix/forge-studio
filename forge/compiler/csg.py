@@ -108,9 +108,24 @@ def _solid(v, rotation):
             )
             size = list(hole.size)
             size[axis] += 0.04
-            cuts.append(Manifold.cube(size, True).translate(hole.offset))
+            if hole.rise:
+                from ..solids import arch_solid
+
+                operand = arch_solid(*size, hole.rise)
+            else:
+                operand = Manifold.cube(size, True)
+            cuts.append(operand.translate(hole.offset))
         host = Manifold.batch_boolean([host, *cuts], OpType.Subtract)
     return host.transform(np.column_stack((rotation, v.position)))
+
+
+def arched_wall(v):
+    """Preview the actual cut surface without the cost of fusing a whole floor."""
+    from dataclasses import replace
+
+    raw = _check(_solid(replace(v, position=(0, 0, 0)), np.eye(3))).to_mesh64()
+    local = raw.vert_properties[:, :3] / v.size
+    return tuple(map(tuple, local[raw.tri_verts.ravel()].tolist()))
 
 
 def _independent(volumes, rotations):

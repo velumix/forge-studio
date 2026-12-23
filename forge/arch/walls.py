@@ -4,6 +4,8 @@ from dataclasses import dataclass, replace
 from math import atan2, cos, degrees, hypot, isfinite, pi, sin
 from random import Random
 
+from ..bevel import Bevel
+from ..solids import arch_bead, arched_pane
 from .footprint import edges
 
 SIDES = {"south": (0, 1), "north": (0, -1), "east": (1, 0), "west": (-1, 0)}
@@ -246,6 +248,9 @@ def _build(story, styles, cuts):
 class _Wall:
     def __init__(self, story, a, b, styles, index):
         self.story = story
+        # Concentrate curved profiles at eye level. Preserve the structural
+        # openings and the square stacking faces between neighboring stories.
+        self.street_detail = story.metadata.get("exterior_bevels") and not story.index
         self.x, self.z = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
         self.width = hypot(a[0] - b[0], a[1] - b[1])
         self.start = self.end = 0
@@ -312,36 +317,23 @@ class _Wall:
         )
         self.last_cut = self.host.cut(
             kind,
-            (x - self.shift, sill + (h - arch - self.height) / 2, 0),
-            (w, h - arch, t + 0.1),
+            (x - self.shift, sill + (h - self.height) / 2, 0),
+            (w, h, t + 0.1),
+            rise=arch,
         )
         if arch:
-            # Horizontal spans approximate an elliptical arch in the same
-            # subtraction pass used for the opening's collision proxy.
-            for i in range(12):
-                width = w * (1 - ((i + 0.5) / 12) ** 2) ** 0.5
-                y = sill + h - arch + (i + 0.5) * arch / 12
-                self.host.cut(
-                    kind,
-                    (x - self.shift, y - self.height / 2, 0),
-                    (width, arch / 12, t + 0.1),
-                )
-
-            def ring(angle):
-                return (
-                    x + (w / 2 + 0.06) * cos(angle),
-                    sill + h - arch + (arch + 0.06) * sin(angle),
-                    0.06,
-                )
-
-            for i in range(18):
-                self.rod(
+            self.story.add(
+                arch_bead(
                     "Arch molding",
-                    ring(i * pi / 18),
-                    ring((i + 1) * pi / 18),
-                    0.34,
+                    self.point(x, sill + h - arch, 0.06),
+                    w / 2 + 0.06,
+                    arch + 0.06,
+                    0.17,
                     self.spec.trim,
+                    yaw=self.yaw,
+                    role="kit_instance",
                 )
+            )
 
     def build(self, custom, active):
         s, w, h = self.spec, self.width, self.height
@@ -497,11 +489,30 @@ class _Wall:
 
     def _corner(self, x):
         s, h = self.spec, self.height
-        self.box("Corner pier", x, h / 2, 0.10, 1.06, h, 0.24, s.accent)
+        self.box(
+            "Corner pier",
+            x,
+            h / 2,
+            0.10,
+            1.06,
+            h,
+            0.24,
+            s.accent,
+            bevel=Bevel(0.08, "y") if self.street_detail else None,
+        )
         self.box("Pier arris", x, h / 2, 0.24, 0.22, h - 0.12, 0.105, s.trim, "Metal")
         if not self.story.index:
             self.box(
-                "Opal uplight", x, h * 0.6, 0.32, 0.32, h * 0.47, 0.16, LAMP, "Neon"
+                "Opal uplight",
+                x,
+                h * 0.6,
+                0.32,
+                0.32,
+                h * 0.47,
+                0.16,
+                LAMP,
+                "Neon",
+                bevel=Bevel(0.07, "y") if self.street_detail else None,
             )
             for y in (0.365, 0.835):
                 self.box(
@@ -520,6 +531,7 @@ class _Wall:
             0.34,
             s.primary,
             role="kit_instance",
+            bevel=Bevel(min(0.125, width * 0.25), "y") if self.street_detail else None,
         )
         self.box(
             "Reeded reveal", x, h / 2, 0.34, width * 0.54, h - 0.9, 0.08, s.secondary
@@ -535,6 +547,7 @@ class _Wall:
                 s.base_plinth,
                 0.52,
                 STONE,
+                bevel=Bevel(0.135, "y") if self.street_detail else None,
             )
             self.box(
                 "Plinth cap",
@@ -572,6 +585,38 @@ class _Wall:
                     "Metal",
                 )
 
+    def _fanlight(self, x, spring, z, rx, ry, frame_color):
+        """Fit five spokes between a bronze inner arch and the stone reveal."""
+        # Sweep in the XZ plane, then stand it on the top rail. Each spoke
+        # meets a miter so even shallow elliptical fanlights have closed joints.
+        scale = 0.35
+        half = min(0.065, ry * 0.05)
+        arc = [(rx * cos(i * pi / 12), ry * sin(i * pi / 12)) for i in range(13)]
+        hoop = self.story.sweep(
+            "Fanlight arch",
+            [(-half, 0), (half, 0), (half, 0.16), (-half, 0.16)],
+            [(scale * u, 0, -scale * v) for u, v in arc],
+            self.spec.trim,
+            "Metal",
+            role="trim",
+            rotation=(90, 0, -self.yaw),
+        )
+        u, depth, v = hoop.position
+        hoop.position = self.point(x + u, spring - v, z + depth)
+        for dx, dy in arc[2:-1:2]:
+            mid = (1 + scale) / 2
+            self.story.box(
+                "Fanlight muntin",
+                *self.point(x + mid * dx, spring + mid * dy, z + 0.06),
+                (1 - scale) * hypot(dx, dy) + 0.04,
+                half * 1.7,
+                0.12,
+                frame_color,
+                "Metal",
+                role="trim",
+                rotation=(0, self.yaw, degrees(atan2(dy, dx))),
+            )
+
     def _window(self, kind, x, sill, w, h):
         s, r = self.spec, self.random
         if kind == "porthole":
@@ -581,7 +626,7 @@ class _Wall:
         y = sill + h / 2
         z = -s.reveal_depth
         if arch:
-            z = -s.thickness - 0.065
+            z = -min(s.reveal_depth, s.thickness - 0.1)
         commercial = kind in ("storefront", "curtain_wall")
         tint = r.random()
         warm = tint < 0.40
@@ -591,7 +636,7 @@ class _Wall:
             else ("B37D55" if warm else "6F99A3" if tint < 0.55 else "254657")
         )
         see_through = self.transparent
-        self.box(
+        pane = self.box(
             "Recessed glazing",
             x,
             y,
@@ -604,6 +649,8 @@ class _Wall:
             role="glass_transparent" if see_through else "glass_opaque",
             transparency=(0.58 if commercial else 0.38) if see_through else 0,
         )
+        if arch:
+            pane.triangles = arched_pane(pane.size, arch)
         if self.story.enterable:
             self.story.collider(
                 "Glazing", self.point(x, y, z), (w, h, 0.12), rotation=(0, self.yaw, 0)
@@ -640,6 +687,8 @@ class _Wall:
                 frame_color,
                 "Metal",
             )
+        if arch and see_through and self.story.metadata.get("exterior_bevels"):
+            self._fanlight(x, sill + h - arch, z + 0.045, w / 2, arch, frame_color)
         if not arch and grid.get("transom", True):
             self.box(
                 "Transom",
@@ -653,7 +702,11 @@ class _Wall:
                 "Metal",
             )
         drop = r.choice((0, 0, 0.25, 0.5, 0.75))
-        if drop and not commercial and not arch:
+        blind = bool(drop and not commercial and not arch)
+        if blind:
+            linen = self.story.metadata.get("interior_fitout", False)
+            if linen:
+                drop = min(drop, 0.38)
             self.box(
                 "Roller blind",
                 x,
@@ -662,10 +715,26 @@ class _Wall:
                 w - 0.25,
                 h * drop,
                 0.065,
-                "E6C599" if warm else "8298A0",
-                "SmoothPlastic",
+                ("E6D3B6" if warm else "D7C9B0")
+                if linen
+                else ("E6C599" if warm else "8298A0"),
+                "Plastic" if linen else "SmoothPlastic",
                 role="furniture",
             )
+            if linen:
+                for fold in (0.15, 0.34):
+                    self.box(
+                        "Roman shade pleat",
+                        x,
+                        sill + h * (1 - drop) + fold,
+                        z - 0.148,
+                        w - 0.28,
+                        0.115,
+                        0.088,
+                        "D5BF9F",
+                        "Plastic",
+                        role="furniture",
+                    )
             self.box(
                 "Blind hem",
                 x,
@@ -677,15 +746,26 @@ class _Wall:
                 IRON,
                 "Metal",
             )
-        if warm and see_through:
+        # Seat the diffuser against the underside of the actual window head,
+        # just inside the reveal. Omit it when a blind or pane occupies the
+        # recess, or when there is no flat lintel to support it.
+        setback = s.thickness - s.reveal_depth
+        if (
+            warm
+            and see_through
+            and not arch
+            and sill + h < self.height
+            and setback >= (0.19 if blind else 0.11)
+            and (not blind or h * drop >= 0.46)
+        ):
             self.box(
                 "Cove strip",
                 x,
-                sill + h - 0.28,
-                -s.thickness - 0.15,
+                sill + h - 0.025,
+                -s.thickness + 0.03,
                 w * 0.74,
-                0.12,
-                0.19,
+                0.05,
+                0.05,
                 LAMP,
                 "Neon",
                 role="furniture",
@@ -712,11 +792,29 @@ class _Wall:
                 s.trim,
                 "Metal",
             )
-        self.box("Projecting sill", x, sill - 0.1, 0.12, w + 0.38, 0.2, 0.56, s.primary)
+        self.box(
+            "Projecting sill",
+            x,
+            sill - 0.1,
+            0.12,
+            w + 0.38,
+            0.2,
+            0.56,
+            s.primary,
+            bevel=Bevel(0.055, "x") if self.street_detail else None,
+        )
         if s.eyebrow_ledge:
             p = s.eyebrow_ledge
             self.box(
-                "Eyebrow ledge", x, sill + h + 0.12, p / 2, w + 0.65, 0.24, p, s.primary
+                "Eyebrow ledge",
+                x,
+                sill + h + 0.12,
+                p / 2,
+                w + 0.65,
+                0.24,
+                p,
+                s.primary,
+                bevel=Bevel(min(0.075, p * 0.3), "x") if self.street_detail else None,
             )
             self.box(
                 "Eyebrow edge",
@@ -786,6 +884,7 @@ class _Wall:
                 0.32,
                 s.trim,
                 "Metal",
+                bevel=Bevel(0.052, "y") if self.street_detail else None,
             )
             if entry:
                 self.box(
@@ -800,6 +899,33 @@ class _Wall:
                     "Metal",
                     collide=True,
                 )
+                if self.street_detail:
+                    center = px + sign * 0.37
+                    self.box(
+                        "Sconce mount",
+                        center,
+                        h * 0.64,
+                        0.06,
+                        0.41,
+                        3.2,
+                        0.14,
+                        s.trim,
+                        "Metal",
+                        bevel=Bevel(0.115, "z"),
+                    )
+                    for end in (-1, 1):
+                        self.box(
+                            "Sconce collar",
+                            center,
+                            h * 0.64 + end * 1.355,
+                            0.29,
+                            0.31,
+                            0.13,
+                            0.46,
+                            s.trim,
+                            "Metal",
+                            bevel=Bevel(0.12, "y"),
+                        )
                 self.box(
                     "Marquee sconce",
                     px + sign * 0.37,
@@ -810,19 +936,33 @@ class _Wall:
                     0.39,
                     LAMP,
                     "Neon",
+                    bevel=Bevel(0.095, "y", rim=0.035) if self.street_detail else None,
                 )
         if not arch:
             self.box(
-                "Door lintel", x, h + 0.14, 0.195, w + 0.85, 0.28, 0.39, s.trim, "Metal"
+                "Door lintel",
+                x,
+                h + 0.14,
+                0.195,
+                w + 0.85,
+                0.28,
+                0.39,
+                s.trim,
+                "Metal",
+                bevel=Bevel(0.062, "x") if self.street_detail else None,
             )
+        balcony = kind in ("loggia", "balcony_bay")
+        clear = 4.8 if balcony and w > 5 else w
         if kind != "archway":
             sliding = kind in ("sliding_door", "garage_bay", "revolving_door")
-            hinge = self.point(x - w / 2, h / 2, z)
+            # With fixed sidelights, put the hinge at the inside face of the
+            # bronze stile (0.18 glass + 0.09 trim) so it swings past the pane.
+            hinge = self.point(x - clear / 2, h / 2, z - 0.135 if clear < w else z)
             self.story.interactive(
                 "SlidingDoor" if sliding else "HingedDoor",
                 kind,
                 self.point(x, h / 2, z),
-                (w, h, 0.18),
+                (clear, h, 0.18),
                 pivot=hinge,
                 hinge_side="left",
                 swing=0 if sliding else 90,
@@ -832,9 +972,7 @@ class _Wall:
             for sign in (-1, 1):
                 self.box(
                     "Open door stile",
-                    x
-                    + sign
-                    * (w / 2 + (0.11 if kind in ("loggia", "balcony_bay") else 0.055)),
+                    x + sign * (w / 2 + (0.11 if balcony else 0.055)),
                     h / 2,
                     z - 0.115 if entry else z,
                     0.16,
@@ -845,10 +983,9 @@ class _Wall:
                 )
         if entry and s.marquee:
             self._marquee(x, h)
-        if kind in ("loggia", "balcony_bay"):
-            if w > 5:
-                # Fixed sidelights frame a clear central French doorway.
-                panel = (w - 4.8) / 2
+        if balcony:
+            if clear < w:
+                panel = (w - clear) / 2
                 for sign in (-1, 1):
                     self.box(
                         "Balcony sidelight",
@@ -867,7 +1004,7 @@ class _Wall:
                     )
                     self.box(
                         "French casing",
-                        x + sign * 2.46,
+                        x + sign * (clear / 2 + 0.06),
                         h / 2,
                         z + 0.115,
                         0.12,
@@ -909,6 +1046,7 @@ class _Wall:
                     1.32,
                     STONE,
                     collide=True,
+                    bevel=Bevel(0.105) if self.street_detail else None,
                 )
                 self.box(
                     "Column capital",
@@ -920,41 +1058,129 @@ class _Wall:
                     1.35,
                     s.trim,
                     "Metal",
+                    bevel=Bevel(0.08) if self.street_detail else None,
                 )
+
+    def _streamline(self, x, h, w, d, fascia):
+        """Wrap a stepped Miami canopy around two tangent quarter circles."""
+        s = self.spec
+        radius = min(2.2, w * 0.18, d * 0.55)
+        cx, cz = w / 2 - radius, d - radius
+
+        def course(name, base, height, lip, shade, material):
+            # Concentric reveals keep the nose radius constant across the stack.
+            r = radius + lip
+            plan = [(cx + r, 0.01)]
+            for side in (1, -1):
+                for i in range(9):
+                    angle = (i if side > 0 else 8 - i) * pi / 16
+                    plan.append((side * (cx + r * cos(angle)), cz + r * sin(angle)))
+            plan.append((-cx - r, 0.01))
+            footprint = [self.point(x + u, 0, v)[::2] for u, v in plan]
+            self.story.extrude(
+                name,
+                footprint,
+                self.story.y + h + base,
+                height,
+                shade,
+                material,
+                role="trim",
+            )
+
+        course("Rolled brass canopy lip", 0.45, 0.20, 0.12, s.trim, "Metal")
+        course("Curved fluted fascia", 0.65, fascia, 0, s.secondary, "Concrete")
+        course("Stepped canopy cap", 0.65 + fascia, 0.17, 0.34, s.primary, "Concrete")
+        course("Canopy coping", 0.82 + fascia, 0.10, 0.20, s.trim, "Metal")
+        for offset in (0.18, 0.82):
+            course(
+                "Continuous cove", 0.62 + offset * fascia, 0.07, 0.055, "FFB583", "Neon"
+            )
+        for i in (-1, 0, 1):
+            course(
+                "Wraparound brass fillet",
+                0.62 + (0.5 + i * 0.115) * fascia,
+                0.06,
+                0.075,
+                s.trim,
+                "Metal",
+            )
+
+        # A recessed coffer over the doorway, separated from the three downlights.
+        # Terminate at the outer face of the pilasters, clear of the reeding.
+        start, end = max(0.42, 0.055 * d), 0.745 * d
+        for sign in (-1, 1):
+            self.box(
+                "Soffit edge",
+                x + sign * w * 0.44,
+                h + 0.38,
+                (start + end) / 2,
+                0.09,
+                0.14,
+                end - start,
+                s.trim,
+                "Metal",
+            )
+        for i in range(9):
+            self.box(
+                "Canopy soffit rib",
+                x + (i - 4) * w * 0.06,
+                h + 0.385,
+                d * 0.33,
+                0.105,
+                0.13,
+                d * 0.58,
+                s.trim,
+                "Metal",
+            )
+        for i in (-1, 0, 1):
+            self.box(
+                "Recessed downlight bezel",
+                x + i * w * 0.33,
+                h + 0.432,
+                d * 0.69,
+                0.93,
+                0.075,
+                0.93,
+                s.trim,
+                "Metal",
+            )
 
     def _marquee(self, x, h):
         s = self.spec
         opts = s.marquee if isinstance(s.marquee, dict) else {}
         w, d = opts.get("width", 16), opts.get("depth", 5.2)
         fascia = max(0.55, min(1.9, self.height - h - 1))
-        for i, (offset, height, shade) in enumerate(
-            (
-                (0, 0.21, s.trim),
-                (0.22, fascia, s.accent),
-                (0.23 + fascia, 0.25, s.primary),
-            )
-        ):
+        if opts.get("profile") == "streamline" and w >= 6 and d >= 2:
+            self._streamline(x, h, w, d, fascia)
+        else:
+            for i, (offset, height, shade) in enumerate(
+                (
+                    (0, 0.21, s.trim),
+                    (0.22, fascia, s.accent),
+                    (0.23 + fascia, 0.25, s.primary),
+                )
+            ):
+                self.box(
+                    "Entry canopy",
+                    x,
+                    h + 0.45 + offset + height / 2,
+                    d / 2,
+                    w + i * 0.45,
+                    height,
+                    d + i * 0.25,
+                    shade,
+                )
             self.box(
-                "Entry canopy",
+                "Marquee neon",
                 x,
-                h + 0.45 + offset + height / 2,
-                d / 2,
-                w + i * 0.45,
-                height,
-                d + i * 0.25,
-                shade,
+                h + 0.76 + fascia,
+                d + 0.29,
+                w + 0.92,
+                0.11,
+                0.08,
+                "FF996D",
+                "Neon",
             )
-        self.box(
-            "Marquee neon",
-            x,
-            h + 0.76 + fascia,
-            d + 0.29,
-            w + 0.92,
-            0.11,
-            0.08,
-            "FF996D",
-            "Neon",
-        )
         if self.height - h > fascia + 1.45:
             for sign in (-1, 1):
                 a = x + sign * w * 0.41

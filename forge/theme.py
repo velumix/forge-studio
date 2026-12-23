@@ -99,11 +99,13 @@ def icon(name, color=DIM, on=None):
         return qta.icon("ph.cube", color=color)
 
 
-def mark():
-    pix = QPixmap(128, 128)
+def _draw_mark_pixmap(size, badge=None):
+    """Render the layered Forge diamond at an exact pixel size so Windows 16px tray icons stay razor sharp."""
+    pix = QPixmap(size, size)
     pix.fill(Qt.transparent)
     p = QPainter(pix)
     p.setRenderHint(QPainter.Antialiasing)
+    p.scale(size / 128.0, size / 128.0)
     p.setPen(Qt.NoPen)
     for offset, color in [(56, "#e25b32"), (30, "#ff8245"), (4, "#ffac6f")]:
         p.setBrush(QColor(color))
@@ -132,8 +134,61 @@ def mark():
                     ]
                 )
             )
+    if badge:
+        # Enlarge status dot slightly at tiny 16-24px tray sizes so it's readable without a microscope.
+        outer_r = 30.0 if size <= 24 else 25.0
+        inner_r = 21.0 if size <= 24 else 18.0
+        cx = 98.0 if size <= 24 else 101.0
+        p.setBrush(QColor("#151920"))
+        p.drawEllipse(QPointF(cx, cx), outer_r, outer_r)
+        p.setBrush(QColor(badge))
+        p.drawEllipse(QPointF(cx, cx), inner_r, inner_r)
     p.end()
-    return QIcon(pix)
+    return pix
+
+
+def mark(badge=None):
+    # Pack every standard Windows DPI size explicitly because Windows downscaling a single 128px PNG looks like mashed potatoes.
+    ico = QIcon()
+    for size in (16, 20, 24, 32, 48, 64, 128, 256):
+        ico.addPixmap(_draw_mark_pixmap(size, badge=badge))
+    return ico
+
+
+def write_ico(path):
+    """Export a true multi-resolution Windows .ico file directly from Forge's vector mark (no Qt needed)."""
+    from pathlib import Path
+
+    from PIL import Image, ImageDraw
+
+    def render(size):
+        # Supersample 4x and Lanczos-downscale for crisp anti-aliased edges at 16px..256px.
+        ss = size * 4
+        img = Image.new("RGBA", (ss, ss), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        scale = ss / 128.0
+
+        def pts(coords, dy):
+            return [(x * scale, (y + dy) * scale) for x, y in coords]
+
+        for offset, color in [(56, "#e25b32"), (30, "#ff8245"), (4, "#ffac6f")]:
+            d.polygon(pts([(64, 0), (124, 31), (64, 63), (4, 31)], offset), fill=color)
+            if offset:
+                d.polygon(
+                    pts(
+                        [(4, 8), (64, 39), (124, 8), (124, 18), (64, 49), (4, 18)],
+                        offset,
+                    ),
+                    fill="#151920",
+                )
+        return img.resize((size, size), Image.Resampling.LANCZOS)
+
+    dest = Path(path)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    sizes = [16, 24, 32, 48, 64, 128, 256]
+    frames = [render(s) for s in sizes]
+    frames[-1].save(dest, format="ICO", append_images=frames[:-1])
+    return dest
 
 
 def label(text="", kind=""):

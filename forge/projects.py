@@ -125,6 +125,73 @@ def delete(name: str) -> str | None:
         ).fetchone()
         if row:
             db.execute("DELETE FROM blueprint_history WHERE name=?", (row[0],))
+            db.execute("DELETE FROM project_checkpoints WHERE project=?", (row[0],))
             core.invalidate_preview(db, row[0])
             return row[0]
     return None
+
+
+def save_checkpoint(project_name: str, label: str) -> dict:
+    """Snapshot a project under a named label so AI can experiment and roll back fearlessly."""
+    clean_label = str(label or "").strip()
+    if not clean_label or not clean_label.isprintable() or len(clean_label) > 48:
+        raise ValueError("Use a printable checkpoint label between 1 and 48 characters.")
+    project = get(project_name)
+    now = time()
+    blob = json.dumps(project.settings, allow_nan=False)
+    with closing(core.connect()) as db, db:
+        db.execute(
+            "INSERT OR REPLACE INTO project_checkpoints(project, label, generator, settings, created) "
+            "VALUES(?, ?, ?, ?, ?)",
+            (project.name, clean_label, project.generator, blob, now),
+        )
+    return {
+        "project": project.name,
+        "label": clean_label,
+        "generator": project.generator,
+        "created": now,
+    }
+
+
+def list_checkpoints(project_name: str) -> list[dict]:
+    project = get(project_name)
+    with closing(core.connect()) as db:
+        rows = db.execute(
+            "SELECT label, generator, created FROM project_checkpoints "
+            "WHERE project=? ORDER BY created DESC",
+            (project.name,),
+        ).fetchall()
+    return [
+        {"label": label, "generator": gen, "created": created}
+        for label, gen, created in rows
+    ]
+
+
+def get_checkpoint(project_name: str, label: str) -> tuple[str, dict, float]:
+    project = get(project_name)
+    with closing(core.connect()) as db:
+        row = db.execute(
+            "SELECT generator, settings, created FROM project_checkpoints "
+            "WHERE project=? AND label=?",
+            (project.name, str(label).strip()),
+        ).fetchone()
+    if row is None:
+        raise ValueError(
+            f"Unknown checkpoint {label!r} for project {project.name!r}."
+        )
+    return row[0], json.loads(row[1]), row[2]
+
+
+def restore_checkpoint(project_name: str, label: str, scene: core.Scene) -> Project:
+    """Restore a saved checkpoint back onto the live project atomically."""
+    project = get(project_name)
+    gen, settings, _ = get_checkpoint(project.name, label)
+    now = time()
+    data = json.dumps([gen, settings], allow_nan=False)
+    with closing(core.connect()) as db, db:
+        db.execute(
+            "UPDATE projects SET data=?, modified=? WHERE name=?",
+            (data, now, project.name),
+        )
+        core.cache_preview(db, project.name, gen, settings, scene)
+    return Project(project.name, gen, settings, now)

@@ -63,6 +63,9 @@ DEFAULTS = {
 def resolve(material_id):
     from .materials import CATALOG
 
-    if material_id in CATALOG:
+    if (
+        material_id in ("leaf_canopy", "spray_atlas", "tree_bark", "print_atlas")
+        or material_id in CATALOG
+    ):
         return material_id
     return DEFAULTS.get(material_id)

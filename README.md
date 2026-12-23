@@ -16,6 +16,49 @@ In the desktop editor, choose **Build → New from showcase** and name the new p
 
 [Library preview](docs/gallery/civic_library.png) · [Night street preview](docs/gallery/vice_downtown_block.png) · [Measured results and web review](docs/PHASE_6_REVIEW.md)
 
+## Inspect the geometry up close
+
+Open a blueprint and use **Build → Model detail**. **Beveled exterior details** rounds street-level trim and adds architectural profiles to supported roofs, entrances and arches. **Interior finishes and furniture** adds fitted woodwork, ceiling trim and shaped furniture in furnished rooms. Toggle either setting to compare from the same camera position. Undo and redo work before saving. All three showcases enable both settings. Older blueprints retain their previous settings until you opt in.
+
+The same switches are available to MCP clients through `forge_patch_blueprint` with a `set_realism` edit.
+
+```json
+{"op":"set_realism","updates":{"exterior_bevels":true,"interior_fitout":true}}
+```
+
+In the Python SDK, edge radii use studs in the part's local coordinates. A single segment produces a chamfer. An axial profile can round the corners of a thin slab and add a smaller bevel along both rims.
+
+```python
+from forge.arch import Bevel
+from forge.ir import SceneGraph
+
+site = SceneGraph().site
+site.box("Stone top", 0, 3.55, 0, 9, 0.26, 3, "E7D8C3", "Marble",
+         bevel=Bevel(0.81, "y", rim=0.065, segments=7), role="furniture", collide=True)
+site.revolve("Baluster", (6, 0, 0), [(0.45, 0), (0.5, 0.2), (0.38, 3), (0.43, 3.2)],
+             "D4BE97", "Limestone", segments=64, role="trim")
+```
+
+Beveled boxes retain rectangular collision proxies. Cut openings in the structural wall and add the detailed trim separately. Turned profiles use increasing heights and positive radii. Add explicit primitive colliders to turned objects that block movement. Use **Build → Compile & Export** for the mesh geometry.
+
+Run `uv run python -m tests.render_detail` for sixteen 1920×1080 views in `artifacts/renders/`. To compare edits, render once with `--label before`, make the changes and rerun with `--label after`. Repeat `--view` to select several angles.
+
+| Camera | Details to check |
+| --- | --- |
+| `--view counter` | Curved reception desk, guest ledger, mail slots and brass trim |
+| `--view canopy` | Hotel entrance, pitched café umbrellas, stone planters and flowering shrubs |
+| `--view planter --view palm --view indoor` | Cupped hibiscus flowers, trailing myrtle, coconut palm crowns and the lounge planter |
+| `--view oak --view cypress` | Library shade trees, hedges and ground cover |
+| `--view reading` | Lamp pivots, curved green shades, open books and page edges |
+| `--view portico` | Library arches, limestone joints and planted forecourt |
+| `--view bistro` | Upholstered chair backs, hollow cups, handles and folded napkins |
+
+For a palm beside an entrance, set `"detail": true` on the palm in the blueprint's tree list. This gives the crown 17 fronds with 816 modeled leaflets. The compact version uses 9 fronds with 150 leaflets for more distant trees. Changing palm detail preserves the seeded placement of neighboring plants.
+
+Street oaks carry clusters of leaves at the branch tips and forks. The planter uses curved myrtle shoots and individual cupped blossoms with stems and projecting stamens. These plants share a single `spray_atlas` with the cypresses. Its color map uses alpha to cut gaps between leaves. The overlay sets this material to `AlphaMode.Transparency` with mesh transparency at zero. If you see solid rectangles in Studio, check that the importer retained the alpha channel and the overlay ran on the imported model. In Blender Cycles, allow 64 transparent bounces for close views through dense crowns.
+
+The exporter keeps full-size source maps in `textures/` beside the GLB and may reduce embedded maps to meet the import budget. The overlay restores one representative tint per textured batch if Studio discards vertex color. Fine color differences within a batch can look different in Studio.
+
 ## Start on Windows
 
 Double-click **Forge Studio.cmd**. The workspace already has a Python environment. On a fresh checkout, the launcher uses `uv` and `uv.lock` to install dependencies. The 3D viewport requires OpenGL 3.3 and a graphics driver that supports it.

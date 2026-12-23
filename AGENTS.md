@@ -30,3 +30,13 @@ uv run ruff check .
    - PBR texture sets (`ColorMap`, `NormalMap`, `RoughnessMap`, `MetalnessMap`, `EmissiveMap`) must share identical pixel resolution grids and clean non-overlapping/world-calibrated UVs.
 3. **Always Verify Visually & Structurally**: When building or modifying scenes/compilers, run headless visual renders (`forge.headless` / `tests.render`) and spatial QA checks before finalizing.
 4. **No Arbitrary Studio Writes Without Consent**: Keep Roblox Studio insertion explicit and safe (Edit-mode verification before `execute_luau` or Open Cloud upload).
+
+<!-- forge-studio:begin -->
+## Forge Studio building & Roblox Studio workflow
+
+1. Start buildings fast with `forge_compose_blueprint` (or `forge_create_blueprint`) and refine with `forge_patch_blueprint` + `forge_inspect_space`. For standalone 3D props, vehicles, monuments, or kitbash models, use `forge_build_model` (`forge_get_model_schema`). Reserve `forge_author_plugin` for unusual parametric landmarks.
+2. Save snapshots with `forge_checkpoint` before risky edits. Inspect `forge_render_views` with `views="exterior_sheet"`, `views="interior_sheet"`, `show_qa=True`, `focus_node="..."`, or side-by-side `forge_compare_views`.
+3. Run `forge_audit_scene` (and `forge_auto_fix` to heal door/stair/connectivity/budget defects automatically) until the report has zero errors.
+4. Finish with `forge_compile_and_export` for optimized PBR .glb meshes of at most 18,000 triangles each and a walkable collision overlay, or deploy directly with `roblox_send_forge_model`.
+5. For live Roblox Studio scripts & models, inspect first with `roblox_list_studios`, `roblox_explore_tree`, `roblox_search_scripts`, and `roblox_read_script`. Author undoable scripts/models with `roblox_write_script`, `roblox_patch_script`, `roblox_create_tree`, `roblox_sync_scripts`, `roblox_modify_instance`, `roblox_insert_asset`, or `roblox_execute_luau`, and verify with `roblox_playtest`, `roblox_console`, and `roblox_screenshot`. Get explicit permission (`confirmed=True`) before modifying Roblox Studio.
+<!-- forge-studio:end -->

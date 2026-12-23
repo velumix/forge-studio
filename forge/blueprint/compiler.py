@@ -6,7 +6,8 @@ from itertools import pairwise
 
 from shapely import Polygon, box, union_all
 
-from ..arch import Building, ElevatorShaft, FloorPlan, Site, Staircase, furniture
+from ..arch import Bevel, Building, ElevatorShaft, FloorPlan, Site, Staircase, furniture
+from ..arch.fitout import finish_plan
 from ..arch.interior import FURNITURE
 from ..arch.site import EDGES, _Kit
 from ..arch.walls import SIDES
@@ -252,7 +253,7 @@ def _connect(plan, connections):
         raise ValueError("Rooms cannot be connected with 4-stud clear openings")
 
 
-def _plan(level, spec, inset, colors, depth, automatic):
+def _plan(level, spec, inset, colors, depth, automatic, detailed=False, hero_props=True):
     interior = _data(spec.interior)
     layout = interior.get("layout")
     x0, z0, x1, z1 = level.bounds
@@ -271,11 +272,28 @@ def _plan(level, spec, inset, colors, depth, automatic):
     for zone in _zones(layout):
         name = zone["id"]
         room = plan.rooms[name]
+        room.metadata["interior_fitout"] = detailed
+        room.metadata["hero_props"] = detailed and hero_props
+        if interior.get("bedside_lights"):
+            room.metadata["bedside_lights"] = True
+        if (
+            detailed
+            and interior.get("template") == "hotel_corridor_floor"
+            and not level.index
+        ):
+            room.metadata["hotel_arrival"] = True
+        if (
+            detailed
+            and room.program == "lobby"
+            and any(other.program == "reading_room" for other in plan.rooms.values())
+        ):
+            room.metadata["library_desk"] = True
         if zone.get("floor"):
             room.metadata["floor"] = zone["floor"]
         a, b, c, d = room.bounds
         if (
-            interior.get("ceiling_lights") == "auto_grid"
+            not detailed
+            and interior.get("ceiling_lights") == "auto_grid"
             and room.program != "stairwell"
         ):
             room.light(
@@ -285,15 +303,27 @@ def _plan(level, spec, inset, colors, depth, automatic):
         presets = {
             "cafe": "cafe_table",
             "lounge": "sofa",
-            "lobby": "reception_desk",
+            "lobby": "concierge" if detailed else "reception_desk",
             "suite": "bed",
             "bedroom": "bed",
             "office": "desk",
             "reading_room": "desk",
-            "hallway": "sofa",
+            "hallway": "sideboard" if detailed else "sofa",
         }
         if zone.get("furnish") and not zone.get("furniture"):
-            for wall in ("north", "east", "west", "south"):
+            walls = ("north", "east", "west", "south")
+            suite_fittings = [("desk", "west"), ("sofa", "east")]
+            if detailed and room.program == "suite":
+                # Back the tall headboard against the stair core instead of glazing.
+                inner = "east" if a + c < x0 + x1 else "west"
+                outer = "west" if inner == "east" else "east"
+                walls = (inner, "north", outer, "south")
+                suite_fittings = [
+                    ("desk", "north"),
+                    ("sofa", outer),
+                    ("wardrobe", "south"),
+                ]
+            for wall in walls:
                 try:
                     plan.furnish(name, presets.get(room.program, "sofa"), wall=wall)
                 except ValueError:
@@ -302,9 +332,9 @@ def _plan(level, spec, inset, colors, depth, automatic):
             # Keep the center of each room open. Add complementary pieces
             # only along free wall segments, preserving every door approach.
             extras = {
-                "suite": [("desk", "west"), ("sofa", "east")],
+                "suite": suite_fittings,
                 "lobby": [("sofa", "west"), ("sofa", "east"), ("cafe_table", "south")],
-                "hallway": [("sofa", "west"), ("sofa", "east")],
+                "hallway": [] if detailed else [("sofa", "west"), ("sofa", "east")],
                 "cafe": [
                     ("bar", "east"),
                     ("cafe_table", "west"),
@@ -326,6 +356,14 @@ def _plan(level, spec, inset, colors, depth, automatic):
             for c in interior.get("vertical_cores", ())
         ):
             _seating(room)
+            if detailed and room.program in ("cafe", "lounge", "lobby", "arcade"):
+                for wall in ("west", "east"):
+                    try:
+                        plan.furnish(
+                            name, "parlor_palm", wall=wall, offset=-(d - b) / 2
+                        )
+                    except ValueError:
+                        continue
     return plan
 
 
@@ -345,6 +383,10 @@ def _seating(room):
     # Use the normal clearance solver within a smaller placement envelope.
     # Both the door reservations and the furniture list belong to the room.
     positions = [x] if reading else [x + side * width * 0.255 for side in (-1, 1)]
+    if room.metadata.get("interior_fitout") and room.program == "cafe":
+        # Clear the service bar projecting from the east wall. Keep at
+        # least five studs between the two banks for the main aisle.
+        positions = [x + side * max(6.3, width * 0.205) for side in (-1, 1)]
     rows = (-1, 1) if depth >= 27 and (reading or room.program == "cafe") else (0,)
     for u in positions:
         for row in rows:
@@ -362,6 +404,11 @@ def _seating(room):
                 continue
             if reading:
                 desk = _Kit(room, u, room.metadata["floor_y"], v, role="furniture")
+                if room.metadata.get("interior_fitout"):
+                    from ..arch.reading import reading_table
+
+                    reading_table(desk)
+                    continue
                 for side in (-1, 1):
                     desk.box(
                         "Reading mat",
@@ -507,6 +554,14 @@ def _apply_slots(wing, colors, materials):
             slot = "glass"
         elif item.role == "roof":
             slot = "roof"
+        elif (
+            item.shape == "Revolved"
+            and item.material == "Limestone"
+            and materials.get(slot) == "ashlar_limestone"
+        ):
+            # The free-standing stone order is carved from continuous stone.
+            item.material_id = "travertine"
+            continue
         if slot in materials:
             item.material_id = materials[slot]
 
@@ -532,10 +587,12 @@ def _portico(wing, colors, site):
     if half < 18:
         return
     k = _Kit(wing, x, floor.y, front)
+    detailed = wing.metadata.get("exterior_bevels")
     stone, trim = colors["primary"], colors["trim"]
     cap = min(wing.top - floor.y, 33) - 5
     if cap < 12:
         return
+    shaft = min(2.34, max(1.89, (cap - 2.62) / 10.6)) if detailed else 1.89
     for side in (-1, 1):
         for index in range(3):
             offset = side * (6.7 + index * (half - 8.7) / 2)
@@ -557,17 +614,72 @@ def _portico(wing, colors, site):
                 stone,
                 "Limestone",
                 collide=True,
+                bevel=Bevel(0.11) if detailed else None,
             )
             for label, y, d, h, shade in (
                 ("Plinth", 1.2, 2.63, 0.2, trim),
-                ("Torus", 1.46, 2.37, 0.32, stone),
-                ("Column", cap / 2 + 0.31, 1.89, cap - 2.62, stone),
-                ("Necking", cap - 0.93, 2.13, 0.19, trim),
-                ("Echinus", cap - 0.61, 2.39, 0.45, stone),
+                ("Torus", 1.46, max(2.37, shaft + 0.28), 0.32, stone),
+                ("Column", cap / 2 + 0.31, shaft, cap - 2.62, stone),
+                ("Necking", cap - 0.93, max(2.13, shaft + 0.07), 0.19, trim),
+                ("Echinus", cap - 0.61, max(2.39, shaft + 0.28), 0.45, stone),
             ):
-                c.round(label, 0, y, 0, d, h, shade, "Limestone")
-            c.box("Abacus", 0, cap - 0.2, 0, 2.73, 0.41, 2.73, stone, "Limestone")
-            wing.collider("Portico column", c.point(0, cap / 2, 0), (1.86, cap, 1.86))
+                if detailed:
+                    # Entasis on the shaft, toroidal rings and a flared capital.
+                    section = {
+                        "Plinth": ((0.95, 0), (1, 0.18), (1, 0.78), (0.95, 1)),
+                        "Torus": (
+                            (0.86, 0),
+                            (0.96, 0.16),
+                            (1, 0.5),
+                            (0.96, 0.84),
+                            (0.86, 1),
+                        ),
+                        "Column": (
+                            (0.97, 0),
+                            (0.974, 0.013),
+                            (1, 0.22),
+                            (0.985, 0.43),
+                            (0.902, 0.987),
+                            (0.9, 1),
+                        ),
+                        "Necking": ((0.86, 0), (1, 0.34), (1, 0.75), (0.94, 1)),
+                        "Echinus": (
+                            (0.75, 0),
+                            (0.82, 0.35),
+                            (0.96, 0.69),
+                            (1, 0.87),
+                            (1, 1),
+                        ),
+                    }[label]
+                    wing.revolve(
+                        label,
+                        c.point(0, y - h / 2, 0),
+                        [(d * r / 2, h * v) for r, v in section],
+                        shade,
+                        "Limestone",
+                        segments=96 if label == "Column" else 24,
+                        flutes=16 if label == "Column" else 0,
+                        role="trim",
+                    )
+                else:
+                    c.round(label, 0, y, 0, d, h, shade, "Limestone")
+            c.box(
+                "Abacus",
+                0,
+                cap - 0.2,
+                0,
+                2.73,
+                0.41,
+                2.73,
+                stone,
+                "Limestone",
+                bevel=Bevel(0.075) if detailed else None,
+            )
+            wing.collider(
+                "Portico column",
+                c.point(0, cap / 2, 0),
+                (shaft - 0.03, cap, shaft - 0.03),
+            )
         k.box(
             "Tympanum",
             side * half / 2,
@@ -606,6 +718,7 @@ def _portico(wing, colors, site):
             depth + 0.04,
             shade,
             "Limestone",
+            bevel=Bevel(min(0.11, h * 0.24), "x") if detailed else None,
         )
     for i in range(-16, 17):
         k.box(
@@ -654,6 +767,7 @@ def _ribbon(level, links, colors):
             1.86,
             colors["primary"],
             "Concrete",
+            bevel=Bevel(0.095, "x") if level.metadata.get("exterior_bevels") else None,
         )
         k.box("Brass lip", 0, -0.21, 2.01, w, 0.12, 0.10, colors["trim"])
         k.box("Cove light", 0, -0.41, 2.025, w, 0.065, 0.13, "FCA67E", "Neon")
@@ -670,6 +784,7 @@ def _building(graph, site, bp, spec):
     links, supported = _links(building, spec)
     for model in spec.wings:
         wing = building.wings[model.id]
+        wing.metadata["exterior_bevels"] = bp.realism.exterior_bevels
         plans = {}
         cores = []
         first = 0
@@ -681,6 +796,10 @@ def _building(graph, site, bp, spec):
         automatic = not cores and sum(s.enterable for s in wing.stories) > 1
         for level in wing.stories:
             description = stories[level]
+            level.metadata["exterior_bevels"] = bp.realism.exterior_bevels
+            level.metadata["interior_fitout"] = (
+                bp.realism.interior_fitout and level.enterable
+            )
             inset = _facade(
                 level,
                 description,
@@ -713,6 +832,8 @@ def _building(graph, site, bp, spec):
                     colors,
                     depth,
                     rectangular and automatic and not description.interior,
+                    detailed=bp.realism.interior_fitout and rectangular,
+                    hero_props=bp.realism.hero_props,
                 )
             if bp.realism.decals:
                 level.metadata["decals"] = True
@@ -728,6 +849,20 @@ def _building(graph, site, bp, spec):
         ):
             _portico(wing, colors, site)
         _apply_slots(wing, colors, bp.materials)
+        if bp.realism.interior_fitout:
+            for level, plan in plans.items():
+                interior = stories[level].interior
+                deck = (
+                    wing.stories[level.index + 1].slab
+                    if level.index + 1 < len(wing.stories)
+                    else getattr(wing, "roof_slab", None)
+                )
+                finish_plan(
+                    plan,
+                    deck,
+                    style_id,
+                    lights=bool(interior and interior.ceiling_lights == "auto_grid"),
+                )
     return building
 
 
@@ -830,7 +965,7 @@ def compile_blueprint(bp: Blueprint | dict) -> SceneGraph:
     _dressing(site, bp, buildings)
     if bp.realism.decals:
         for side, width in site.roads.items():
-            span = site.width if side in ("north", "south") else site.depth
+            span = site.depth if side in ("north", "south") else site.width
             street = _Kit(graph.site, 0, 0, 0, EDGES[side])
             for i in range(4):
                 street.box(
@@ -841,11 +976,31 @@ def compile_blueprint(bp: Blueprint | dict) -> SceneGraph:
                     2.8,
                     0.05,
                     2.8,
-                    "444447",
+                    "FFFFFF",
                     "Asphalt",
                     role="decal",
                     material_id="decals",
                 )
     for sign in bp.signage:
         _sign(site, buildings, sign)
+    if bp.realism.interior_fitout:
+        # Resolve implicit finishes before preview and kit partitioning so
+        # shared and static geometry use the same interior palette.
+        finishes = {
+            "Wood": "walnut_veneer",
+            "Metal": "brushed_brass",
+            "Concrete": "smooth_plaster",
+        }
+        for item in graph.walk():
+            if not isinstance(item, SolidVolume):
+                continue
+            if item.merge_group == "Interior":
+                item.material_id = finishes.get(item.material_id, item.material_id)
+            elif item.role == "kit_instance" and item.material_id in (
+                "Wood",
+                "WoodPlanks",
+            ):
+                # Street furniture shares the continuous grain used by the
+                # millwork, leaving a separate texture slot for living bark.
+                item.material_id = "walnut_veneer"
     return graph

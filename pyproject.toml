@@ -1,6 +1,6 @@
 [project]
 name = "forge-studio"
-version = "2.0.0"
+version = "2.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "httpx>=0.28,<1",
@@ -23,6 +23,7 @@ dependencies = [
 
 [project.scripts]
 forge-mcp-install = "forge.install:main"
+forge-install = "forge.installer:main"
 
 [build-system]
 requires = ["setuptools>=75"]
@@ -32,7 +33,7 @@ build-backend = "setuptools.build_meta"
 include = ["forge*", "plugins*", "extensions*"]
 
 [tool.setuptools.package-data]
-forge = ["glsl/*", "compiler/*.luau"]
+forge = ["glsl/*", "compiler/*.luau", "textures/arcade/*.png", "arch/cloth.npz"]
 
 [dependency-groups]
 dev = [

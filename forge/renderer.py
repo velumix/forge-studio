@@ -6,7 +6,8 @@ from random import Random
 import moderngl as gl
 import numpy as np
 
-from .geometry import basis, cube, cylinder, sphere, spray, triangle_mesh, wedge
+from . import sprays
+from .geometry import basis, cube, cylinder, smooth_meshes, sphere, spray, wedge
 
 GLSL = Path(__file__).parent / "glsl"
 MATERIAL = {
@@ -29,6 +30,8 @@ MATERIAL = {
 
 
 def material_key(p):
+    if p.material_id == "porcelain":
+        return "print_atlas"
     if p.name == "Recessed glazing" and p.material == "Glass" and not p.transparency:
         return "windows"
     return p.material_id or p.material
@@ -52,6 +55,22 @@ def pack(parts, layers=None):
         if p.color not in colors:
             colors[p.color] = tuple(v / 255 for v in bytes.fromhex(p.color))
         mat = MATERIAL.get(p.material, 14)
+        if key == "print_atlas" and layer:
+            from .textures.details import REGIONS
+            from .textures.print_atlas import CHINA
+
+            cell = CHINA if p.material_id == "porcelain" else p.print_cell
+            if cell not in range(max(REGIONS) + 1):
+                raise ValueError("Missing or invalid interior print cell")
+        if p.spray_cell is not None and layer:
+            mat, cell = 18, p.spray_cell
+            # Legacy flat cards retain their old positions and UVs. Bit 2
+            # of this surface's atlas index bypasses the curved profile.
+            if (
+                cell in (sprays.MYRTLE, sprays.BLOOM)
+                and p.triangles == sprays.TRIANGLES
+            ):
+                cell |= 4
         if p.name == "Room" and int(p.color[:2], 16) > 155:
             mat = 15
         if mat == 1 and any(
@@ -65,17 +84,20 @@ def pack(parts, layers=None):
             *colors[p.color],
             1 - p.transparency,
             *p.rotation,
-            # Five surface, seven layer and four atlas-cell bits preserve
+            # Five surface, seven layer and up to twelve atlas-cell bits preserve
             # the 56-byte instance format. Layer zero uses legacy shading.
             mat + 32 * layer + 4096 * cell,
         )
-        if mat == 9:
+        # Custom crown meshes already carry their own silhouette. The
+        # synthetic leaf spray belongs to the original primitive generators.
+        if mat == 9 and not p.triangles:
             groups.setdefault(("Spray", False), []).append(row)
             if p.shape == "Ball":
                 row = (*row[:3], *(v * 0.66 for v in p.size), *row[6:])
-        groups.setdefault(
-            (p.triangles or p.shape, p.transparency > 0 or key == "decals"), []
-        ).append(row)
+        shape = "Branch" if mat == 18 else p.triangles or p.shape
+        groups.setdefault((shape, p.transparency > 0 or key == "decals"), []).append(
+            row
+        )
     result = {}
     for k, v in groups.items():
         data = np.array(v, dtype="f4")
@@ -84,6 +106,24 @@ def pack(parts, layers=None):
             data[:, 11] += data[:, 0] * 7.73 + data[:, 2] * 6.13
         result[k] = data
     return result
+
+
+def _mesh_batches(parts):
+    """Split custom meshes by physical size only at upload, including old snapshots."""
+    for key, rows in parts.items():
+        if not isinstance(key[0], tuple):
+            yield key, rows
+            continue
+        sizes = rows[:, 3:6]
+        if len(rows) == 1 or np.all(sizes == sizes[0]):
+            yield (*key, tuple(sizes[0])), rows
+            continue
+        # A nonuniform stretch can turn a beveled rim into a hard edge.
+        groups = {}
+        for i, size in enumerate(sizes):
+            groups.setdefault(tuple(size), []).append(i)
+        for size, indices in groups.items():
+            yield (*key, size), rows[indices]
 
 
 def tiles(width=512):
@@ -108,6 +148,30 @@ def tiles(width=512):
 
 def upload(matrix):
     return np.array(matrix.T, dtype="f4").tobytes()
+
+
+def frame_first_person(eye, extent, yaw, pitch, aspect, fov_deg=70.0):
+    """Build a Roblox-scale first-person perspective camera at eye position."""
+    rot = basis(yaw, -pitch)
+    rot[2] *= -1
+    radius = max(20.0, float(np.linalg.norm(extent)) * 0.54)
+    tan_half = float(np.tan(np.radians(fov_deg * 0.5)))
+    slope = np.array([aspect * tan_half, tan_half], dtype="f8")
+    eye = np.asarray(eye, dtype="f8")
+    near = 0.25
+    offset = np.zeros(2, dtype="f8")
+    view = np.eye(4)
+    view[:3, :3] = rot
+    view[:3, 3] = -rot @ eye
+    projection = np.array(
+        [
+            [1 / slope[0], 0, 0, 0],
+            [0, 1 / slope[1], 0, 0],
+            [0, 0, -1, -2 * near],
+            [0, 0, -1, 0],
+        ]
+    )
+    return projection @ view, rot, eye, near, slope, radius, offset
 
 
 def frame(center, extent, yaw, pitch, aspect, zoom, pan, guide):
@@ -173,19 +237,20 @@ def skyline(radius):
 
 class Mesh:
     def __init__(self, ctx, main, shadow, geometry):
+        sewn = geometry.shape[1] == 9
         self.geo = ctx.buffer(geometry)
         self.vbo = ctx.buffer(reserve=56, dynamic=True)
         self.main = ctx.vertex_array(
             main,
             [
-                (self.geo, "3f 3f f", "point", "normal", "tone"),
+                (self.geo, "3f 3f 3f" if sewn else "3f 3f f", "point", "normal", "tone"),
                 (self.vbo, "3f 3f 4f 4f /i", "center", "size", "tint", "orient"),
             ],
         )
         self.shadow = ctx.vertex_array(
             shadow,
             [
-                (self.geo, "3f 16x", "point"),
+                (self.geo, "3f 24x" if sewn else "3f 16x", "point"),
                 (self.vbo, "3f 3f 16x 4f /i", "center", "size", "orient"),
             ],
         )
@@ -226,22 +291,18 @@ class MaterialLayers:
     def _upload(self, ids, seed, weathering, wetness, signs):
         from PIL import Image
 
-        from .textures import decals, signage, windows
-        from .textures.materials import bake, tile_studs
+        from .textures import canopy, decals, signage, sprays, windows
+        from .textures.materials import CATALOG, PAVING, bake, tile_studs
 
         size = 512
         settings = np.zeros((64, 4), dtype="f4")
         if len(ids) > len(settings):
             raise ValueError("Too many unique viewport materials")
+        layers = len(ids) + (3 if "print_atlas_hd" in ids else 0)
         for channels in (4, 3, 3, 3):
-            self.arrays.append(self.ctx.texture_array((size, size, len(ids)), channels))
+            self.arrays.append(self.ctx.texture_array((size, size, layers), channels))
         for i, name in enumerate(ids):
-            paving = name in (
-                "asphalt_road",
-                "limestone_paver",
-                "cast_concrete",
-                "standing_seam_metal",
-            )
+            paving = name in PAVING
             tinted = False
             if name in signs:
                 text, aspect, neon = signs[name]
@@ -253,6 +314,25 @@ class MaterialLayers:
             elif name == "windows":
                 maps = windows.bake(size)
                 mode = 2
+            elif name == "leaf_canopy":
+                maps = canopy.bake(size, seed)
+                tinted = True
+                mode = 0
+            elif name == "tree_bark":
+                maps = canopy.bark(size, seed)
+                tinted = True
+                mode = 0
+            elif name == "spray_atlas":
+                maps = sprays.bake(size, seed)
+                mode = 5
+            elif name in ("print_atlas", "print_atlas_hd"):
+                from .textures import details, print_atlas
+
+                hd = name == "print_atlas_hd"
+                rects = print_atlas.rectangles(extended=hd)
+                self.program["print_rect"].write(rects.tobytes().ljust(51 * 16, b"\0"))
+                maps = details.bake_detail() if hd else print_atlas.bake(size)
+                mode = 7 if hd else 6
             else:
                 mode = int(name == "dichroic_glass")
                 tinted = "glass" not in name and not name.startswith("pool_water")
@@ -265,7 +345,12 @@ class MaterialLayers:
                     tint_mask=tinted,
                     ctx=self.ctx,
                 )
-            settings[i] = tile_studs(name), tinted, paving, mode
+            sheltered = mode in (6, 7) or (name in CATALOG and CATALOG[name].sheltered)
+            tile = {
+                "tree_bark": canopy.BARK_STUDS,
+                "leaf_canopy": canopy.TILE_STUDS,
+            }.get(name, tile_studs(name))
+            settings[i] = tile, tinted, -1 if sheltered else paving, mode
             color = (
                 maps.color if maps.color.mode == "RGBA" else maps.color.convert("RGBA")
             )
@@ -273,10 +358,18 @@ class MaterialLayers:
                 self.arrays, (color, maps.normal, maps.orm, maps.emissive), strict=True
             ):
                 # Images have top-left origin. The compiler maps +V to world +Y.
-                tex.write(
-                    image.transpose(Image.Transpose.FLIP_TOP_BOTTOM).tobytes(),
-                    (0, 0, i, size, size, 1),
-                )
+                # Each detailed print fits a single quadrant. Split this material
+                # across four layers instead of upscaling the entire texture array.
+                for page in range(4 if mode == 7 else 1):
+                    x, y = (page % 2) * size, (page // 2) * size
+                    pixels = (
+                        image.crop((x, y, x + size, y + size)) if mode == 7 else image
+                    )
+                    layer = len(ids) + page - 1 if page else i
+                    tex.write(
+                        pixels.transpose(Image.Transpose.FLIP_TOP_BOTTOM).tobytes(),
+                        (0, 0, layer, size, size, 1),
+                    )
         self.program["material_info"].write(settings.tobytes())
         for tex in self.arrays:
             tex.build_mipmaps()
@@ -297,11 +390,16 @@ class Renderer:
             vertex_shader=vertex,
             fragment_shader="""#version 330
             uniform float cut_y;
+            uniform sampler2DArray albedo_array;
+            in vec3 branch_uv;
+            flat in int surface;
             in vec3 world;
             void main(){
                 if(cut_y>0. && world.y>cut_y)discard;
+                if(surface==18 && texture(albedo_array,branch_uv).a<.4)discard;
             }""",
         )
+        self.shadow["albedo_array"].value = 4
         self.finish = ctx.program(
             vertex_shader="""#version 330
             out vec2 uv;
@@ -337,32 +435,46 @@ class Renderer:
             "Cylinder": cylinder(),
             "Ball": sphere(),
             "Spray": spray(),
+            # Every plant shares this one instanced shape, regardless of size.
+            "Branch": smooth_meshes([(sprays.TRIANGLES, (1, 1, 0.035))])[0],
         }
         self.targets = {}
-        self.parts = None
+        self._source = None
+        self.parts = {}
         self.last_light = None
         self.sky_radius = None
 
     def prepare(self, parts, rad):
-        self.parts = parts
+        self._source = parts
+        self.parts = dict(_mesh_batches(parts))
         for key in list(self.meshes):
             if (
                 isinstance(key, tuple)
                 and isinstance(key[0], tuple)
-                and key not in parts
+                and key not in self.parts
             ):
                 old = self.meshes.pop(key)
                 for item in (old.main, old.shadow, old.geo, old.vbo):
                     item.release()
-        for key, data in parts.items():
+        fresh = [
+            k for k in self.parts if isinstance(k[0], tuple) and k not in self.meshes
+        ]
+        shaded = smooth_meshes([(k[0], k[2]) for k in fresh])
+        custom = dict(zip(fresh, shaded, strict=True))
+        from .arch.pillows import panel_uv
+
+        for key in fresh:
+            cell = int(self.parts[key][0, -1]) >> 12
+            coords = panel_uv(cell, len(key[0]))
+            if coords is not None:
+                custom[key] = np.column_stack((custom[key], coords + 1)).astype("f4")
+        for key, data in self.parts.items():
             if key not in self.meshes:
                 self.meshes[key] = Mesh(
                     self.ctx,
                     self.main,
                     self.shadow,
-                    triangle_mesh(key[0])
-                    if isinstance(key[0], tuple)
-                    else self.geometry[key[0]],
+                    custom[key] if isinstance(key[0], tuple) else self.geometry[key[0]],
                 )
             self.meshes[key].update(data)
         if "ground" not in self.meshes:
@@ -463,17 +575,26 @@ class Renderer:
         )
         w, h = max(1, int(width * ratio)), max(1, int(height * ratio))
         buffer = self.buffers(w, h, fast)
-        camera, rot, eye, near, slope, radius, offset = frame(
-            view.center,
-            view.extent,
-            view.yaw,
-            view.pitch,
-            width / height,
-            view.zoom,
-            view.pan,
-            view.guide,
-        )
-        if view.dirty or self.parts is not view.data:
+        if getattr(view, "walk_mode", False):
+            camera, rot, eye, near, slope, radius, offset = frame_first_person(
+                view.walker.eye,
+                view.extent,
+                view.walker.yaw,
+                view.walker.pitch,
+                width / height,
+            )
+        else:
+            camera, rot, eye, near, slope, radius, offset = frame(
+                view.center,
+                view.extent,
+                view.yaw,
+                view.pitch,
+                width / height,
+                view.zoom,
+                view.pan,
+                view.guide,
+            )
+        if view.dirty or self._source is not view.data:
             self.prepare(view.data, radius)
             self.main["fixtures"].write(view.lights.tobytes())
             self.main["lamp_colors"].write(view.lamp_colors.tobytes())

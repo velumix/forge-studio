@@ -3,6 +3,7 @@
 import os
 import subprocess
 from math import prod
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -11,6 +12,7 @@ from shapely import Polygon, union_all
 from forge.arch.footprint import Rect
 from forge.arch.interior import Staircase
 from forge.compiler.collision import arc_colliders, build_collisions
+from forge.compiler.export import compile_asset
 from forge.compiler.overlay import generate_overlay
 from forge.geometry import rotations
 from forge.ir import SceneGraph, Story
@@ -108,6 +110,7 @@ def test_chordal_segments():
 
 def _script():
     g = SceneGraph()
+    g.metadata["realism"] = {"interior_fitout": True}
     g.site.collider("Ramp", (2, 4, 8), (6, 8, 10), "Wedge", (0, 90, 0))
     g.site.light("Porch", (0, 10, 0))
     g.site.interactive(
@@ -121,6 +124,9 @@ def _script():
     )
     g.site.interactive(
         "SlidingDoor", "Lift", (0, 4, -1), (4, 8, 0.2), travel=(-4, 0, 0)
+    )
+    g.site.interactive(
+        "HingedDoor", "Entry", (20, 5, 0), (10, 10, 0.18), style="grand_entry"
     )
     g.site.interactive(
         "SurfaceGui", "Menu", (0, 8, 0), text='Café "]]\nerror("fail")\\'
@@ -192,6 +198,16 @@ assert(model.Lighting.Porch.Porch:IsA("PointLight"))
 local i = model.Interactive
 assert(i.Door.Hinge:IsA("HingeConstraint") and not i.Door.Anchored)
 assert(i.Door.Operate:IsA("ProximityPrompt"))
+assert(i.Door:FindFirstChild("Walnut panel") and i.Entry:FindFirstChild("Transom"))
+for _, leaf in {i.Entry, i.Door, i.Lift} do
+    for _, piece in leaf:GetChildren() do
+        if piece:IsA("BasePart") then
+            assert(piece.Join.Part0==leaf and piece.Join.Part1==piece)
+            assert(piece.Massless and not piece.Anchored and not piece.CanCollide)
+            assert(not piece.CanQuery and not piece.CanTouch)
+        end
+    end
+end
 assert(i.Menu.Sign.Lettering.Text=='Café "]]\nerror("fail")\\')
 assert(i.Lift.Anchored and i.Seat.CanTouch and i.SpawnLocation.CanTouch)
 assert(i.Beam.Beam:IsA("Beam") and i.TrussPart:IsA("TrussPart"))
@@ -208,6 +224,149 @@ assert(warnings==1)
 assert(first.MeshId=="rbxassetid://101" and second.MeshId=="rbxassetid://102")
 """,
         encoding="utf-8",
+    )
+    subprocess.run(
+        [os.environ["FORGE_LUNE"], "run", str(script)], check=True, timeout=20
+    )
+
+
+@pytest.mark.skipif(
+    not os.environ.get("FORGE_LUNE"), reason="Set FORGE_LUNE to a Lune executable"
+)
+@pytest.mark.parametrize("mode", ["static", "indexed", "family"])
+def test_overlay_import_alignment(tmp_path, mode):
+    kits = mode != "static"
+    g = SceneGraph("Imported")
+    for i, (x, z, material) in enumerate(
+        [(-15, 4, "Concrete"), (20, 14, "Metal"), (0, -16, "Wood")], 1
+    ):
+        g.box(
+            f"Post{i}",
+            x,
+            5,
+            z,
+            2,
+            10,
+            3,
+            "ABCDEF",
+            "Concrete" if kits else material,
+            collide=True,
+            instance_key="post" if kits else None,
+        )
+        if mode == "family":
+            # Same material and dimensions, separate repeated mesh with a new tint.
+            g.box(
+                f"Post{i + 3}",
+                x + 6,
+                5,
+                z - 3,
+                2,
+                10,
+                3,
+                "FEDCBA",
+                "Concrete",
+                collide=True,
+                instance_key="second",
+            )
+    report = compile_asset(g, output_dir=tmp_path, resolution=256)
+    assert report["mesh_nodes"] == (6 if mode == "family" else 3)
+    assert report["unique_meshes"] == {"static": 3, "indexed": 1, "family": 2}[mode]
+    source = Path(report["overlay"]).read_text(encoding="utf-8")
+    # Use the uploaded-root path for kits, and the local named model otherwise.
+    if kits:
+        source = source.replace(
+            "local suppliedRoot = nil", "local suppliedRoot = model"
+        )
+    script = tmp_path / "alignment.luau"
+    script.write_text(
+        f'local mode = "{mode}"\n'
+        + """
+local r = require("@lune/roblox")
+local Instance,Enum,CFrame,Vector3,Color3 = r.Instance,r.Enum,r.CFrame,r.Vector3,r.Color3
+local workspace,model,pivot,moves
+local kits = mode ~= "static"
+-- Lune provides real CFrame arithmetic but no Model pivot methods.
+r.implementMethod("Model","GetPivot",function(self) return pivot end)
+r.implementMethod("Model","PivotTo",function(self,target)
+    local delta = target * pivot:Inverse()
+    for _, p in self:GetDescendants() do
+        if p:IsA("BasePart") then p.CFrame = delta * p.CFrame end
+    end
+    moves += 1
+    pivot = target
+end)
+local function run()
+"""
+        + source
+        + """
+end
+local centers = {Vector3.new(-15,5,4),Vector3.new(20,5,14),Vector3.new(0,5,-16)}
+local names = {"Exterior_Shell_Concrete_01","Exterior_Shell_Metal_02","Exterior_Shell_Wood_03"}
+local order = {1,2,3}
+if mode == "family" then
+    for i = 1,3 do centers[i+3] = centers[i] + Vector3.new(6,0,-3) end
+    order = {5,3,4,2,6,1} -- Studio repeats each mesh name and may reorder nodes.
+end
+local function kitName(i, indexed)
+    local family = i <= 3 and "Exterior_Kit_Concrete_01" or "Exterior_Kit_Concrete_02"
+    return indexed and (family .. "_" .. ((i-1)%3+1)) or family
+end
+local function setup(turned)
+    workspace, model = Instance.new("Folder"), Instance.new("Model")
+    model.Parent, model.Name = workspace, kits and "Uploaded" or "Imported"
+    pivot, moves = CFrame.new(4,2,13) * CFrame.Angles(0,.4,0), 0
+    local meshes = {}
+    for _,i in order do
+        local p = centers[i]
+        local mesh = Instance.new("MeshPart")
+        mesh.Name = kits and kitName(i, mode == "indexed") or names[i]
+        mesh.Size = Vector3.new(2,10,3)
+        mesh.CFrame = (turned and CFrame.Angles(0,math.pi,0) or CFrame.new()) * CFrame.new(p)
+        mesh.Parent = model
+        Instance.new("SurfaceAppearance").Parent = mesh
+        meshes[i] = mesh
+    end
+    return meshes
+end
+for _, turned in {true,false} do
+    local meshes = setup(turned)
+    run()
+    assert(moves == (turned and 1 or 0))
+    for i, mesh in meshes do
+        local proxy = model.Collision["Post" .. i]
+        assert((mesh.CFrame.Position - centers[i]).Magnitude < .001)
+        assert((mesh.CFrame.Position - proxy.CFrame.Position).Magnitude < .001)
+        assert(mesh.CFrame.LookVector.Z < -.999)
+        assert(mesh.Name == (kits and kitName(i, true) or names[i]))
+        assert(mesh.SurfaceAppearance.Color == Color3.fromHex(i <= 3 and "ABCDEF" or "FEDCBA"))
+        assert(mesh.SurfaceAppearance.AlphaMode == Enum.AlphaMode.TintMask)
+    end
+end
+local defects = {"size", "center", "missing", "mixed", "extra"}
+if mode == "family" then
+    table.insert(defects, "duplicate")
+    table.insert(defects, "wrong family")
+    table.insert(defects, "extra copy")
+end
+for _, defect in defects do
+    local meshes = setup(true)
+    if defect == "size" then meshes[3].Size *= .28
+    elseif defect == "center" then meshes[3].CFrame += Vector3.new(1,0,0)
+    elseif defect == "missing" then meshes[3].Parent = nil
+    elseif defect == "mixed" then meshes[3].CFrame = CFrame.new(centers[3])
+    elseif defect == "duplicate" then meshes[3].CFrame = meshes[1].CFrame
+    elseif defect == "wrong family" then meshes[3].Name,meshes[4].Name = meshes[4].Name,meshes[3].Name
+    elseif defect == "extra copy" then meshes[1]:Clone().Parent = model
+    else Instance.new("Part").Parent = model end
+    local before = {}
+    for i,mesh in meshes do before[i] = mesh.Name end
+    assert(not pcall(run))
+    assert(moves == 0 and not model:FindFirstChild("Collision"))
+    assert(meshes[1].Parent == model and not model:FindFirstChild("Exterior"))
+    for i,mesh in meshes do assert(mesh.Name == before[i]) end
+end
+""",
+        encoding="utf8",
     )
     subprocess.run(
         [os.environ["FORGE_LUNE"], "run", str(script)], check=True, timeout=20

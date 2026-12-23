@@ -4,6 +4,8 @@ from math import ceil, cos, radians
 
 import numpy as np
 
+DEFAULT_CREASE = 38
+
 
 def _dot(a, b):
     return np.einsum("...i,...i->...", a, b)
@@ -54,7 +56,56 @@ def _det(uv):
     return u[:, 0] * v[:, 1] - v[:, 0] * u[:, 1]
 
 
-def _box(tris, weighted, tile):
+def _wrap_rims(tris, groups, weighted, tile, uv, charts):
+    """Unroll smooth vertical bands by arc length, keeping the cap charts flat."""
+    # Two triangles per vertical quad share a diagonal. Follow the bottom
+    # half-edges in winding order. Crease groups stop a run at a hard corner.
+    bands = {}
+    diagonal = {}
+    fans = groups.reshape(-1, 3)
+    for face in np.flatnonzero(weighted[:, 1] == 0):
+        p = tris[face]
+        for i, j, k in ((0, 1, 2), (1, 2, 0), (2, 0, 1)):
+            if p[i, 1] != p[j, 1]:
+                continue
+            if np.array_equal(p[i, ::2], p[k, ::2]):
+                other = j
+            elif np.array_equal(p[j, ::2], p[k, ::2]):
+                other = i
+            else:
+                break
+            pair = tuple(sorted((fans[face, other], fans[face, k])))
+            if p[k, 1] > p[i, 1]:
+                bands[fans[face, i]] = (fans[face, j], face, pair, i, j)
+            else:
+                diagonal[pair] = face
+            break
+    while bands:
+        start = current = next(iter(bands))
+        strip = []
+        while current in bands:
+            current, face, pair, i, j = bands.pop(current)
+            if pair not in diagonal:
+                strip.clear()
+                break
+            strip.append((face, diagonal[pair], i, j))
+        if current != start or len(strip) < 8:
+            continue
+        lower, upper, i, j = np.asarray(strip).T
+        a, b = tris[lower, i], tris[lower, j]
+        lengths = np.linalg.norm(b - a, axis=1)
+        perimeter = lengths.sum()
+        if perimeter < tile * 0.75:
+            continue
+        # Close on an integral repeat so the join is invisible to the sampler.
+        u = np.r_[0, np.cumsum(lengths)] * round(perimeter / tile) / perimeter
+        for faces in (lower, upper):
+            left = (tris[faces, :, ::2] == a[:, None, ::2]).all(axis=-1)
+            uv[faces, :, 0] = np.where(left, u[:-1, None], u[1:, None])
+            charts[faces] = 6
+
+
+def _box(tris, weighted, tile, rim_groups=None):
     axis = np.argmax(np.abs(weighted), axis=1)
     direction = np.sign(weighted[np.arange(len(axis)), axis])
     # Y stays vertical even on reverse-facing walls. Only U changes sign.
@@ -62,6 +113,9 @@ def _box(tris, weighted, tile):
     u = np.where((axis == 0)[:, None], -z, x) * direction[:, None]
     v = np.where((axis == 1)[:, None], -z, y)
     uv = np.stack([u, v], axis=-1) / tile
+    charts = 2 * axis + (direction < 0)
+    if rim_groups is not None:
+        _wrap_rims(tris, rim_groups, weighted, tile, uv, charts)
     # Translation by whole tiles preserves the material while recovering
     # precision for small bevels far from the world origin.
     small = np.abs(_det(uv.astype("f4"))) <= 1e-10
@@ -69,8 +123,7 @@ def _box(tris, weighted, tile):
         uv[small] -= np.floor(uv[small, :1])
         collapsed = np.abs(_det(uv.astype("f4"))) <= 1e-10
         uv[collapsed] = ((0, 0), (0.001, 0), (0, 0.001))
-    charts = (2 * axis + (direction < 0)).repeat(3)
-    return uv.astype("f4"), charts
+    return uv.astype("f4"), charts.repeat(3)
 
 
 def _atlas(vertices, faces, weighted, resolution):
@@ -142,7 +195,17 @@ def _tangents(edges, uv, normals, groups, charts):
     return np.column_stack((t, np.where(flipped, -1, 1)))
 
 
-def prepare(vertices, faces, *, tile_studs=8, atlas=False, crease=38):
+def prepare(
+    vertices,
+    faces,
+    *,
+    tile_studs=8,
+    atlas=False,
+    crease=DEFAULT_CREASE,
+    wrap_rims=False,
+    vertex_uv=None,
+    corner_uv=None,
+):
     """Return contiguous float32 POSITION, NORMAL, TEXCOORD_0, TANGENT arrays.
 
     Inputs are indexed triangles in studs. Use atlas=True for a 1024-pixel
@@ -173,10 +236,24 @@ def prepare(vertices, faces, *, tile_studs=8, atlas=False, crease=38):
     if not np.all(np.any(weighted, axis=1)):
         raise ValueError("Cannot shade a zero-area triangle")
     groups, normals = _crease_groups(faces, weighted, crease)
-    if atlas:
+    if corner_uv is not None:
+        uv = np.asarray(corner_uv, dtype="f4")
+        if uv.shape != (len(faces), 3, 2) or not np.isfinite(uv).all():
+            raise ValueError("Expected a UV pair per face corner")
+        # A printed cover and its page block share positions, but have distinct charts.
+        _, charts = np.unique(uv.reshape(-1, 2), axis=0, return_inverse=True)
+        charts = charts.ravel()
+    elif vertex_uv is not None:
+        # Project both sides of a closed foliage card onto the same texels.
+        # Generate the tangent frame against the final atlas, including V sign.
+        coords = np.asarray(vertex_uv, dtype="f4")
+        if coords.shape != (len(vertices), 2) or not np.isfinite(coords).all():
+            raise ValueError("Expected a UV pair per vertex")
+        uv, charts = coords[faces], faces.ravel()
+    elif atlas:
         uv, charts = _atlas(vertices, faces, weighted, 2048 if atlas == 2048 else 1024)
     else:
-        uv, charts = _box(tris, weighted, tile_studs)
+        uv, charts = _box(tris, weighted, tile_studs, groups if wrap_rims else None)
     tangents = _tangents(edges, uv, normals, groups, charts)
     output = tuple(
         np.ascontiguousarray(a, dtype="f4")

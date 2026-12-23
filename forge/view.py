@@ -38,6 +38,13 @@ def collision_view(scene):
     return parts + [c.preview() for c in scene.collisions]
 
 
+def compose_preview_parts(scene, *, show_collisions=False, qa_parts=()):
+    parts = collision_view(scene) if show_collisions else scene.parts
+    if qa_parts:
+        return list(parts) + list(qa_parts)
+    return parts
+
+
 def pack_preview(parts, textured, signs):
     if not textured:
         return pack(parts), ()
@@ -50,6 +57,11 @@ def pack_preview(parts, textured, signs):
             resolved[name] = name
         elif key := resolve(name):
             resolved[name] = key
+    if "print_atlas" in resolved:
+        from .textures.print_atlas import extended
+
+        if extended(parts):
+            resolved["print_atlas"] = "print_atlas_hd"
     # The shader supports the complete catalog plus additional sign boards.
     # Keep the tube fallback on any signs that exceed the layer budget.
     remaining = 64 - len(set(resolved.values()))
@@ -63,9 +75,11 @@ def pack_preview(parts, textured, signs):
 def prepare(view, scene, kind):
     """Install the renderer inputs shared by an offscreen camera and a Qt viewport."""
     config = defaults(kind)
-    parts = scene.parts
-    if getattr(view, "show_collisions", False):
-        parts = collision_view(scene)
+    parts = compose_preview_parts(
+        scene,
+        show_collisions=getattr(view, "show_collisions", False),
+        qa_parts=getattr(view, "qa_parts", ()) if getattr(view, "show_qa", False) else (),
+    )
     # Keep raw plugins on the fast path. Graphs use the same material aliases
     # as the mesh compiler, with one texture layer shared across palette tints.
     graph = scene.graph

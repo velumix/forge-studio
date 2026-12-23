@@ -5,10 +5,13 @@ from math import atan2, degrees, hypot, isfinite
 from typing import Literal
 
 from . import core
+from .bevel import Bevel
 from .geometry import rotations
 
 Shape = Literal[
     "Block",
+    "BeveledBox",
+    "Revolved",
     "Cylinder",
     "Ball",
     "Wedge",
@@ -38,6 +41,21 @@ class BooleanCutout:
     kind: Literal["DoorOpening", "WindowOpening", "ArchOpening", "StairwellCutout"]
     offset: Vec
     size: Vec
+    rise: float = 0
+
+    def boxes(self):
+        """Retain simple collision intervals beneath an elliptical arch."""
+        if not self.rise:
+            yield self
+            return
+        x, y, z = self.offset
+        w, h, d = self.size
+        yield BooleanCutout(self.kind, (x, y - self.rise / 2, z), (w, h - self.rise, d))
+        for i in range(12):
+            t = (i + 0.5) / 12
+            width = w * (1 - t * t) ** 0.5
+            center = y + h / 2 - self.rise * (1 - t)
+            yield BooleanCutout(self.kind, (x, center, z), (width, self.rise / 12, d))
 
 
 @dataclass(frozen=True)
@@ -154,6 +172,8 @@ class SolidVolume:
     can_query: bool = False
     can_collide: bool = False
     preview_only: bool = False
+    spray_cell: int | None = None
+    print_cell: int | None = None
 
     def __post_init__(self):
         if any(not isfinite(x) or x <= 0 or x > 2048 for x in self.size):
@@ -171,16 +191,29 @@ class SolidVolume:
     def cast_shadow(self):
         return self.role in ("exterior_shell", "floor_slab", "interior_wall", "roof")
 
-    def cut(self, kind, offset, size):
+    def cut(self, kind, offset, size, *, rise=0):
+        if self.shape in ("BeveledBox", "Revolved"):
+            raise ValueError("Cut the structural host and bevel its trim separately")
         if not all(isfinite(d) and d > 0 for d in size):
             raise ValueError("Cut sizes must be positive")
-        hole = BooleanCutout(kind, tuple(offset), tuple(size))
+        if rise and (kind != "ArchOpening" or not 0 < rise < size[1]):
+            raise ValueError("An arch must rise above a positive clear opening")
+        hole = BooleanCutout(kind, tuple(offset), tuple(size), rise)
         self.cutouts.append(hole)
         return hole
 
-    def pieces(self):
+    def collision_cuts(self):
+        for hole in self.cutouts:
+            yield from hole.boxes()
+
+    def pieces(self, *, visual=False):
         if not self.cutouts:
             yield self
+            return
+        if visual and any(h.rise for h in self.cutouts):
+            from .compiler.csg import arched_wall
+
+            yield replace(self, triangles=arched_wall(self), cutouts=[])
             return
         if self.triangles:
             from .solids import cut_prism
@@ -188,7 +221,7 @@ class SolidVolume:
             yield from cut_prism(self)
             return
         boxes = [(tuple(-d / 2 for d in self.size), tuple(d / 2 for d in self.size))]
-        for hole in self.cutouts:
+        for hole in self.collision_cuts():
             boxes = [remain for box in boxes for remain in _subtract(box, hole)]
         rotation = rotations([self.rotation])[0] if any(self.rotation) else None
         for low, high in boxes:
@@ -214,6 +247,8 @@ class SolidVolume:
             self.triangles,
             self.material_id if self.material_id != self.material else "",
             self.preview_only,
+            self.spray_cell,
+            self.print_cell,
         )
 
 
@@ -260,7 +295,14 @@ class Node:
         collide=False,
         material_id=None,
         merge_group=None,
+        bevel: Bevel | None = None,
     ):
+        corners = ()
+        if bevel is not None:
+            if shape != "Block":
+                raise ValueError("Only a box can use an edge bevel")
+            corners = bevel.triangles((w, h, d))
+            shape = "BeveledBox"
         return self.add(
             SolidVolume(
                 name,
@@ -276,6 +318,7 @@ class Node:
                 merge_group,
                 instance_key,
                 collide,
+                triangles=corners,
             )
         )
 
@@ -309,6 +352,36 @@ class Node:
         from .solids import sweep
 
         return self.add(sweep(name, profile, path, color, material, **kwargs))
+
+    def revolve(
+        self,
+        name,
+        origin,
+        profile,
+        color,
+        material="Metal",
+        *,
+        segments=24,
+        flutes=0,
+        **kwargs,
+    ):
+        """Turn a radius/height profile around Y, optionally fluting interior rings."""
+        from .solids import revolve
+
+        if kwargs.get("collide"):
+            raise ValueError("Use an explicit collider for a turned profile")
+        return self.add(
+            revolve(
+                name,
+                origin,
+                profile,
+                color,
+                material,
+                segments=segments,
+                flutes=flutes,
+                **kwargs,
+            )
+        )
 
     def collider(self, name, position, size, shape="Block", rotation=ZERO):
         return self.add(
@@ -433,6 +506,7 @@ class SceneGraph(Node):
                     p.transparency,
                     triangles=p.triangles,
                     material_id=p.material_id,
+                    print_cell=p.print_cell,
                     collide=not scene.collisions
                     and not p.triangles
                     and p.material not in ("LeafyGrass", "Neon")
@@ -454,10 +528,10 @@ class SceneGraph(Node):
                     )
         return graph
 
-    def volumes(self):
+    def volumes(self, *, visual=False):
         for element in self.walk():
             if isinstance(element, SolidVolume):
-                yield from element.pieces()
+                yield from element.pieces(visual=visual)
 
     @property
     def collisions(self):
@@ -465,7 +539,11 @@ class SceneGraph(Node):
         for v in self.volumes():
             if not v.collide:
                 continue
-            if v.triangles:
+            if v.shape == "BeveledBox":
+                result.append(
+                    CollisionPrimitive(v.name, v.position, v.size, "Block", v.rotation)
+                )
+            elif v.triangles:
                 from .solids import prism_collisions
 
                 result.extend(prism_collisions(v))
@@ -488,7 +566,7 @@ class SceneGraph(Node):
     def to_preview_parts(self, show_collisions=False):
         parts = [
             s.preview()
-            for s in self.volumes()
+            for s in self.volumes(visual=True)
             if not show_collisions or s.name not in ("Nosing", "Tread")
         ]
         if show_collisions:

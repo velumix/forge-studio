@@ -59,7 +59,7 @@ def _boxes(v):
     half = np.asarray(v.size) / 2
     depths = {-half[n], half[n]}
     cuts = []
-    for hole in v.cutouts:
+    for hole in v.collision_cuts():
         radius = np.asarray(hole.size) / 2
         radius[n] += 0.02  # match the CSG penetration allowance
         lo = np.maximum(-half, hole.offset - radius)
@@ -160,6 +160,11 @@ def build_collisions(graph: SceneGraph) -> list[CollisionPrimitive]:
             if v.polygon:
                 for piece in v.pieces():
                     result.extend(_slab(piece))
+            elif v.shape == "BeveledBox":
+                # The roundover stays inside the author-defined collision box.
+                result.append(
+                    CollisionPrimitive(v.name, v.position, v.size, "Block", v.rotation)
+                )
             elif v.triangles:
                 raise ValueError(f"{v.name} needs explicit collision primitives")
             elif v.cutouts and v.shape == "Block":

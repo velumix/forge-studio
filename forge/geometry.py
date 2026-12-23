@@ -74,6 +74,32 @@ def triangle_mesh(triangles):
     ).astype("f4")
 
 
+def smooth_meshes(meshes):
+    """Shade new custom meshes together, using the GLB crease angle in studs."""
+    if not meshes:
+        return []
+    from .compiler.uv import DEFAULT_CREASE, _crease_groups
+
+    triangles, sizes = zip(*meshes, strict=True)
+    lengths = np.array([len(t) for t in triangles])
+    points = np.concatenate([np.asarray(t, dtype="f8") for t in triangles])
+    solid = np.repeat(np.arange(len(meshes)), lengths)
+    scales = np.asarray(sizes, dtype="f8")[solid]
+    # Weld identical positions within each solid only. Canonicalize signed
+    # zeros before comparing four float64 values as a single binary key.
+    keys = np.column_stack((solid, points))
+    keys[keys == 0] = 0
+    _, indices = np.unique(keys.view("V32").ravel(), return_inverse=True)
+    xyz = (points * scales).reshape(-1, 3, 3)
+    weighted = np.cross(xyz[:, 1] - xyz[:, 0], xyz[:, 2] - xyz[:, 0])
+    _, normals = _crease_groups(indices.reshape(-1, 3), weighted, DEFAULT_CREASE)
+    # object.vert applies inverse scale to normals in the shared unit-box VBO.
+    normals *= scales
+    normals /= np.maximum(1e-15, np.linalg.norm(normals, axis=1, keepdims=True))
+    data = np.column_stack((points, normals, np.ones(len(points)))).astype("f4")
+    return np.split(data, np.cumsum(lengths)[:-1])
+
+
 def wedge(corner=False):
     # Both Roblox ramps have their highest point on +Z.
     pts = (

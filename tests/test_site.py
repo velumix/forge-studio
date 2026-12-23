@@ -11,6 +11,51 @@ from forge.geometry import part_bounds
 from forge.ir import InteractiveInstance, SceneGraph, SolidVolume
 
 
+@pytest.mark.parametrize("yaw", [0, 90, -90, 174])
+def test_bead_is_one_closed_profile_over_the_full_opening(yaw):
+    from forge.compiler.csg import combine
+    from forge.geometry import rotations
+    from forge.solids import arch_bead
+
+    spring = (36, 13, -4)
+    bead = arch_bead("Test", spring, 4, 2.75, 0.17, "CA9855", yaw=yaw)
+    mesh = combine([bead], union=False)
+    assert mesh.watertight and len(mesh.faces) < 18 * 44
+    local = (mesh.vertices - spring) @ rotations([(0, yaw, 0)])[0]
+    assert local[:, 1].max() == pytest.approx(2.92, abs=0.005)
+    assert np.abs(local[:, 2]).max() <= 0.171
+    for sign in (-1, 1):
+        end = local[(local[:, 0] * sign > 3.8) & (local[:, 1] < 0.03)]
+        np.testing.assert_allclose(end.mean(axis=0), [sign * 4, 0, 0], atol=0.0001)
+
+
+def test_pitched_cafe_panels_meet_at_the_boss_and_follow_the_ribs():
+    from forge.arch.site import _cafe, _Kit
+    from forge.compiler.csg import combine
+
+    graph = SceneGraph()
+    site = Site(graph, 80, 60)
+    _cafe(_Kit(graph.site, 22, 1, -3, 17), site.rng, "159396")
+    panels = [p for p in graph.volumes() if p.name == "Parasol panel"]
+    assert len(panels) == 12
+    for v in panels:
+        mesh = combine([v], union=False)
+        assert mesh.watertight
+        top = mesh.vertices[mesh.vertices[:, 1].argmax()]
+        np.testing.assert_allclose(top, [22, 9.677, -3], atol=0.0001)
+    ribs = [p for p in graph.volumes() if p.name == "Parasol rib"]
+    low, high = part_bounds(ribs)
+    assert len(ribs) == 12
+    np.testing.assert_allclose(high[:, 1] - low[:, 1], 0.715, atol=0.001)
+    assert (
+        sum(
+            v.name == "Cup handle" and v.merge_group == "Exterior"
+            for v in graph.volumes()
+        )
+        == 2
+    )
+
+
 def _wing(graph, fp=None):
     wing = Building(graph, "hotel").add_wing("west", fp or Footprint.rect(72, 52))
     wing.add_story(14)

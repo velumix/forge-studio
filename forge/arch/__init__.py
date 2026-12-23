@@ -1,5 +1,6 @@
 """Parametric SDK for buildings in studs, with +Y up and +Z south."""
 
+from ..bevel import Bevel
 from ..ir import Node, Story
 from .footprint import Footprint
 from .interior import ElevatorShaft, FloorPlan, Staircase, furniture
@@ -8,6 +9,7 @@ from .site import Site
 from .walls import WallSpec
 
 __all__ = [
+    "Bevel",
     "Building",
     "ElevatorShaft",
     "FloorPlan",

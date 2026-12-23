@@ -8,8 +8,9 @@ uniform sampler2DArray albedo_array;
 uniform sampler2DArray normal_array;
 uniform sampler2DArray orm_array;
 uniform sampler2DArray emissive_array;
-// Studs per tile, tint mask, rain exposure, mapping mode.
+// Studs per tile, tint mask, exposure (-1 indoor, 0 facade, 1 paving), mapping mode.
 uniform vec4 material_info[64];
+uniform vec4 print_rect[51];
 uniform float weathering;
 uniform float wetness;
 uniform float radius;
@@ -27,6 +28,8 @@ uniform int lamp_count;
 uniform vec4 lamp_colors[32];
 in vec3 world;
 in vec3 local;
+in vec3 branch_uv;
+in vec3 branch_right;
 in vec3 n;
 in vec4 color;
 flat in int surface;
@@ -133,6 +136,30 @@ vec3 mappedNormal(vec3 N,float tile,int mode,out vec3 address){
         address.xy=(vec2(cell.x,gridSize.y-1.-cell.y)+.5+.95*panel)/gridSize;
     }else if(mode==4){
         address.xy=.5+local.xy;
+    }else if(mode==6 || mode==7){
+        // Same object-local projections as the compiler's printed furniture.
+        int id=atlasCell;
+        vec2 panel=vec2(local.x,-local.y);
+        if(id<16){
+            if(abs(local.y)>.49999 || local.z<-.49999){
+                id=28;
+                panel=local.z<-.49999 ? local.xy : local.xz;
+            }else if(local.z<.47499){
+                panel.x=-.475+.015*local.z;
+            }
+        }else if(id==16 || id==17 || id==23 || id==26){
+            panel=local.xz;
+            if(id<18 && local.y<.49999)id=30;
+        }else if(id==29)panel=vec2(-panel.y,panel.x);
+        vec4 rect=print_rect[id];
+        address.xy=rect.xy+rect.zw*clamp(panel+.5,0.,1.);
+        if(mode==7){
+            vec2 q=floor(2.*rect.xy);
+            float page=q.x+2.*q.y;
+            if(page>0.)address.z=float(textureSize(albedo_array,0).z)-4.+page;
+            address.xy=2.*address.xy-q;
+        }
+        address.y=1.-address.y;
     }
     vec3 T=normalize(cross(V,N));
     vec3 bump=texture(normal_array,address).rgb*2.-1.;
@@ -140,6 +167,12 @@ vec3 mappedNormal(vec3 N,float tile,int mode,out vec3 address){
 }
 void main(){
     if(cut_y>0. && world.y>cut_y)discard;
+    vec3 branch=vec3(0.);
+    if(surface==18){
+        vec4 leaf=texture(albedo_array,branch_uv);
+        if(leaf.a<.4)discard;
+        branch=leaf.rgb*color.rgb;
+    }
     vec3 normal=normalize(n);
     if(surface==17){
         // Trace the perimeter without filling large clipped solids over the floor plan.
@@ -152,7 +185,7 @@ void main(){
     }
     if(mirrorPass){
         if(world.y<1.18)discard;
-        vec3 albedo=pow(color.rgb,vec3(2.2));
+        vec3 albedo=pow(surface==18?branch:color.rgb,vec3(2.2));
         float intensity=(surface==2)?4.8:(surface==15?1.52:(night?.14:evening?.28:.63));
         vec3 glow=vec3(0.);
         if(materialLayer>=0 && material_info[materialLayer].w==4. && local.z>.4999){
@@ -194,9 +227,19 @@ void main(){
     vec3 emission=vec3(0.);
     vec3 geometric=normal;
     bool exposed=false;
+    bool sheltered=false;
     int mode=materialLayer>=0?int(material_info[materialLayer].w):0;
     if(mode==3 && geometric.y<.95)discard;
-    if(materialLayer>=0 && (mode!=4 || local.z>.4999)){
+    if(surface==18){
+        vec3 bump=texture(normal_array,branch_uv).rgb*2.-1.;
+        vec3 tangent=normalize(branch_right-normal*dot(branch_right,normal));
+        vec3 side=cross(normal,tangent)*sign(local.z);
+        normal=normalize(normal+.84*(tangent*bump.x+side*bump.y));
+        base=branch;
+        vec3 orm=texture(orm_array,branch_uv).rgb;
+        rough=orm.g;
+        occlusion=orm.r;
+    }else if(materialLayer>=0 && (mode!=4 || local.z>.4999)){
         vec4 info=material_info[materialLayer];
         vec3 address;
         normal=mappedNormal(geometric,info.x,mode,address);
@@ -207,6 +250,7 @@ void main(){
         metal=orm.b;
         occlusion=orm.r;
         exposed=info.z>.5;
+        sheltered=info.z<0.;
         if(mode>=2){
             base=paint.rgb;
             if(mode==3){
@@ -231,7 +275,7 @@ void main(){
         float splash=(1.-smoothstep(.1,2.9,world.y+noise.b*.9))*wall;
         float rain=texture(grain,vec2(uv.x*.169,world.y*.006)).g;
         float drip=smoothstep(.54,.87,rain)*wall*(1.-smoothstep(.0,3.,topY-world.y));
-        float wear=weathering*(1.-.7*metal);
+        float wear=sheltered?0.:weathering*(1.-.7*metal);
         base*=1.+wear*(.36*broad-.32*splash-.21*drip);
         rough=clamp(rough+wear*(.12*splash+.14*noise.b),.05,1.);
         base=clamp(base,.016,.97);
@@ -333,10 +377,22 @@ void main(){
         ambient=vec3(.059,.092,.168);
     }
     ambient*=.79+.31*normal.y-.065*normal.x+.04*normal.z;
+    // A shaded room receives warm reflected light instead of an open blue sky.
+    if(sheltered && !night)
+        ambient=mix(ambient,vec3(.295,.253,.206),.68*(1.-aoSun));
     vec3 albedo=linearRGB(max(base,vec3(.001)))*(1.-.42*film);
     vec3 radiance=albedo*(1.-metal)*ambient*occlusion;
     radiance+=key*aoSun*directLight(normal,view,sun,albedo,rough,metal);
-    if(evening && surface!=9 && surface!=0){
+    if(surface==18){
+        // Diffuse light transmitted through the reverse side of a thin
+        // leaf. Use the same sun visibility as the front to prevent leaks.
+        float back=max(-dot(normal,sun),0.);
+        float scatter=.22+.31*pow(max(dot(-view,sun),0.),3.);
+        vec3 through=mix(albedo,sqrt(albedo)*albedo,.45);
+        radiance+=through*key*aoSun*back*scatter;
+        radiance+=albedo*ambient*occlusion*(.28-.16*normal.y);
+    }
+    if((evening || sheltered) && surface!=9 && surface!=0){
         for(int i=0;i<lamp_count;i++){
             if(cut_y>0. && fixtures[i].y>cut_y)continue;
             vec3 delta=fixtures[i].xyz-world;
@@ -344,7 +400,7 @@ void main(){
             float falloff=max(0.,1.-length(delta)/range);
             if(falloff>0. && falloff<1.){
                 vec3 lit=directLight(normal,view,normalize(delta),albedo,rough,metal);
-                radiance+=lit*lamp_colors[i].rgb*lamp_colors[i].a*2.9*falloff*falloff;
+                radiance+=lit*lamp_colors[i].rgb*lamp_colors[i].a*(evening?2.9:1.75)*falloff*falloff;
             }
         }
     }
@@ -379,10 +435,12 @@ void main(){
         float glow=1.-length(local.xy*vec2(.84,1.25)-vec2(0,.28));
         float curtain=smoothstep(.25,.42,abs(local.x))*(.13+.08*sin(world.x*19.));
         radiance=albedo*vec3(1.4,1.,.64)*(.34+glow*.76-curtain)*(evening?1.65:1.);
-    }else if(surface==9){
-        radiance=albedo*(ambient*.87+key*(.08+abs(nd))*(.08+.92*aoSun));
+    }else if(surface==9 || surface==18){
+        // Transmission through leaves lets the silhouette pick up sunlight.
+        float canopy=materialLayer>=0?(.75+.25*local.y)*occlusion:1.;
+        radiance=albedo*canopy*(ambient*.87+key*(.08+abs(nd))*(.08+.92*aoSun));
         vec3 backlight=night?vec3(.018,.026,.009):vec3(.19,.23,.025);
-        radiance+=backlight*pow(max(dot(-sun,view),0.),3.)*aoSun;
+        radiance+=backlight*pow(max(dot(-sun,view),0.),3.)*aoSun*(surface==18?.35:1.);
     }
     radiance+=emission*(evening?2.6:1.);
     float dist=length(world-eye)/radius;
@@ -407,7 +465,7 @@ void main(){
             radiance+=wet*(.084+.088*noise.r+.059*noise.b)*smoothstep(.0,.19,screen.y+.08);
         }
     }
-    if(cut_y>0. && topY>cut_y && abs(normal.y)<.97 && surface!=9 && surface!=8){
+    if(cut_y>0. && topY>cut_y && abs(normal.y)<.97 && surface!=9 && surface!=8 && surface!=18){
         float width=clamp(fwidth(world.y),.045,.38);
         float line=1.-smoothstep(.4,1.65,(cut_y-world.y)/width);
         radiance=mix(radiance,sectionInk,line);

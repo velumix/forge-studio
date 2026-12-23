@@ -78,7 +78,8 @@
               "facade": {
                 "marquee": {
                   "width": 23,
-                  "depth": 6
+                  "depth": 6,
+                  "profile": "streamline"
                 }
               },
               "interior": {
@@ -123,7 +124,8 @@
               },
               "interior": {
                 "template": "hotel_corridor_floor",
-                "ceiling_lights": "none"
+                "ceiling_lights": "none",
+                "bedside_lights": true
               }
             },
             {
@@ -291,7 +293,9 @@
     "wetness": 0.33,
     "street_dressing": "standard",
     "back_alley_detail": true,
-    "decals": true
+    "decals": true,
+    "exterior_bevels": true,
+    "interior_fitout": true
   },
   "lighting": {
     "default_time": "sunset",

@@ -39,6 +39,29 @@ def win(app, monkeypatch, tmp_path):
     app.processEvents()
 
 
+def test_blueprint_detail_toggles_rebuild_and_undo_without_overwriting_projects(win):
+    assert not win.detail_menu.isEnabled()
+    win.switch("blueprint")
+    assert win.detail_menu.isEnabled()
+    original = win.params
+    exterior = win.detail_actions["exterior_bevels"]
+    fitout = win.detail_actions["interior_fitout"]
+    win.view.set_zoom(2)
+    exterior.trigger()
+    assert win.params["realism"]["exterior_bevels"] and win.valid
+    assert any(v.shape == "BeveledBox" for v in win.scene.graph.volumes())
+    assert win.view.zoom == 2
+    fitout.trigger()
+    assert win.params["realism"] == {"interior_fitout": True, "exterior_bevels": True}
+    win.undo()
+    assert exterior.isChecked() and not fitout.isChecked()
+    win.undo()
+    assert win.params == original and not exterior.isChecked()
+    win.redo()
+    assert exterior.isChecked()
+    assert core.projects()["Cedar Heights"][0] == "apartment"
+
+
 def test_change_save_reopen(win):
     assert win.kind == "apartment"
     default = win.params.copy()

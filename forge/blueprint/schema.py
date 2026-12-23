@@ -135,6 +135,7 @@ class Cornice(Spec):
 class Marquee(Spec):
     width: Length = 16
     depth: Length = 5.2
+    profile: Literal["straight", "streamline"] = "straight"
     text: str | None = Field(None, max_length=80)
     neon: StrictBool = True
 
@@ -265,6 +266,7 @@ class VerticalCoreSpec(Spec):
 class InteriorSpec(Spec):
     partition_thickness: StrictFloat = Field(0.6, ge=0.5, le=2)
     ceiling_lights: Literal["auto_grid", "none"] = "none"
+    bedside_lights: StrictBool = False
     template: Literal["hotel_corridor_floor", "open_plan", "lobby"] | None = None
     layout: ZoneNode | None = None
     connections: list[ConnectionSpec] = Field(default_factory=list, max_length=128)
@@ -468,6 +470,9 @@ class SignageSpec(Spec):
 
 class RealismSpec(Spec):
     mood: Mood = "vice_city_golden"
+    interior_fitout: StrictBool = False
+    hero_props: StrictBool = True
+    exterior_bevels: StrictBool = False
     weathering: Unit = 0.35
     wetness: Unit = 0.45
     rooftop_greebles: Literal["none", "minimal", "standard", "rich"] = "standard"

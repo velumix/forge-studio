@@ -82,6 +82,8 @@ All Blueprint and `forge.arch` coordinates use **Roblox Studs** (matching existi
 }
 ```
 *(See [GTA_REALISM_SPEC.md](GTA_REALISM_SPEC.md) for the exact weathering stack, curb-clustered street dressing, rooftop greebles, and Roblox Realistic Lighting mood presets driven by the `realism` block.)*
+
+With `realism.interior_fitout` enabled, `realism.hero_props` defaults to `true` for fitted rooms. Set it to `false` to use the simpler pillows and arcade cabinets with the compact print atlas. The detailed pillows use precomputed cloth shapes, so Forge requires no Blender installation at runtime.
 - **Style Presets (`style`)**: Supply coherent defaults for wall thickness, bay spacing, cornice depth, window proportions, muntin profiles, and roof crowns. Any explicit field overrides the preset.
   - Built-in styles: `art_deco`, `modern_glass`, `beaux_arts`, `brutalist`, `brownstone`, `industrial_loft`, `civic_classical`, `japanese_commercial`, `mediterranean`, `gothic_revival`.
 
@@ -192,6 +194,7 @@ Rather than manual room coordinates, each enterable story uses **Zone Subdivisio
 "interior": {
   "partition_thickness": 0.6,
   "ceiling_lights": "auto_grid",
+  "bedside_lights": true,
   "layout": {
     "split": "z",
     "ratios": [0.35, 0.20, 0.45],
